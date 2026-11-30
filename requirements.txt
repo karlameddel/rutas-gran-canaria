@@ -1,0 +1,9 @@
+osmnx>=2.0
+networkx
+folium
+numpy
+pandas
+matplotlib
+scikit-learn
+rasterio
+jupyter
