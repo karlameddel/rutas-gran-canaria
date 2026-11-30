@@ -1,15 +1,15 @@
 """Weighted-sum approximation of the distance-effort Pareto front.
 
 Alpha convention:
-    alpha = 1: distance minimisation.
-    alpha = 0: effort minimisation.
+    alpha = 0: distance minimisation.
+    alpha = 1: effort minimisation.
 
-The weighted-sum method can recover supported efficient
-solutions, but may miss unsupported non-dominated solutions
-in discrete optimisation problems.
+Both objectives are expressed in metres or equivalent
+flat-terrain metres, following add_blended_weight.
 
-A finite sweep of alpha values may also miss some supported
-solutions. Therefore, the resulting front is an approximation.
+Weighted-sum optimisation may miss unsupported efficient
+solutions. A finite alpha sweep may also miss supported
+solutions, so the resulting Pareto front is approximate.
 """
 
 from math import isfinite
@@ -29,16 +29,11 @@ def pareto_sweep(G, source, target, steps=21):
     easiest = astar(H, source, target, "effort", "zero")
     if not shortest.found or not easiest.found:
         return []
-    distance_scale = shortest.cost or 1.0
-    effort_scale = easiest.cost or 1.0
     candidates = {}
     for i in range(steps):
         alpha = i / (steps - 1)
         for _, _, d in H.edges(data=True):
-            d["_combined"] = (
-                alpha * d["length"] / distance_scale
-                + (1 - alpha) * d["effort"] / effort_scale
-            )
+            d["_combined"] = (1.0 - alpha) * d["length"] + alpha * d["effort"]
         result = astar(H, source, target, "_combined", "zero")
         edges = []
         for u, v in zip(result.path, result.path[1:]):
