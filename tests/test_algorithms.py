@@ -19,7 +19,8 @@ ALGORITHMS = {
     # "bellman_ford": bellman_ford,
 }
 WEIGHTS = ["length", "travel_time"]
-REAL_GRAPH = Path(__file__).resolve().parents[1] / "data" / "gran_canaria_drive.graphml"
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+NETWORKS = ["drive", "walk", "bike"]
 
 algorithms = pytest.mark.parametrize("algorithm", ALGORITHMS.values(), ids=ALGORITHMS.keys())
 weights = pytest.mark.parametrize("weight", WEIGHTS)
@@ -84,12 +85,14 @@ def toy_graph():
     return G
 
 
-@pytest.fixture(scope="module")
-def real_graph():
-    if not REAL_GRAPH.exists():
-        pytest.skip("Falta data/gran_canaria_drive.graphml (ejecutad load_graph() antes)")
+@pytest.fixture(scope="module", params=NETWORKS)
+def real_graph(request):
+    """Red real de Gran Canaria: drive, walk y bike (se salta la que no esté descargada)."""
+    path = DATA_DIR / f"gran_canaria_{request.param}.graphml"
+    if not path.exists():
+        pytest.skip(f"Falta data/{path.name} (ejecutad load_graph('{request.param}') antes)")
     import osmnx as ox
-    G = ox.load_graphml(REAL_GRAPH)
+    G = ox.load_graphml(path)
     nodes = sorted(max(nx.strongly_connected_components(G), key=len))
     return G, nodes
 
