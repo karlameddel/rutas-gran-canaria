@@ -83,6 +83,22 @@ def test_min_factor_is_a_valid_lower_bound(mode):
     assert np.all(factors >= fmin)
 
 
+@pytest.mark.parametrize("mode", ["walk", "bike"])
+@pytest.mark.parametrize("max_grade", [0.03, 0.05, 0.15, 0.30, 0.45])
+def test_exact_min_factor_matches_a_dense_grid(mode, max_grade):
+    grid = np.linspace(-max_grade, max_grade, 200001)
+    brute = float(np.min(elev.effort_factor(grid, mode, max_grade)))
+    exact = elev.min_effort_factor(mode, max_grade, margin=1.0)
+    assert exact <= brute + 1e-12            # nunca por encima del mínimo real
+    assert exact == pytest.approx(brute, abs=1e-6)   # y prácticamente igual
+
+
+def test_walk_minimum_is_inside_the_range_for_the_default_grade():
+    # El mínimo del polinomio a pie está en una bajada moderada (~ -15 %), no en un extremo.
+    assert elev.EFFORT_MIN_FACTOR["walk"] == pytest.approx(0.374, abs=0.002)
+    assert elev.EFFORT_MIN_FACTOR["bike"] == pytest.approx(0.4, abs=1e-6)
+
+
 def test_grade_is_clipped_before_evaluating_the_model():
     assert elev.effort_factor(0.9, "walk") == pytest.approx(elev.effort_factor(elev.MAX_GRADE, "walk"))
     assert elev.effort_factor(-0.9, "bike") == pytest.approx(elev.effort_factor(-elev.MAX_GRADE, "bike"))
@@ -212,17 +228,27 @@ def test_combined_weight_is_effort_times_pref():
     assert d["effort_pref"] == pytest.approx(d["effort"] * pref.PENALTIES["bike"]["steps"])
 
 
-def test_blended_weight_extremes_and_lower_bound():
-    G = prepare(make_grid(5, 3, slope=0.08))
-    n0 = weights.add_blended_weight(G, 0.0)
-    n1 = weights.add_blended_weight(G, 1.0)
-    nh = weights.add_blended_weight(G, 0.5)
-    for _, _, d in G.edges(data=True):
-        assert d[n0] == pytest.approx(d["length"])
-        assert d[n1] == pytest.approx(d["effort"])
-        assert d[nh] >= weights.blended_min_factor(0.5, "walk") * d["length"]
-    with pytest.raises(ValueError):
-        weights.add_blended_weight(G, 1.5)
+def test_check_numeric_accepts_a_valid_graph():
+    weights._check_numeric(prepare(make_grid(4, 3, slope=0.05)))
+
+
+def test_check_numeric_inspects_every_edge_and_node():
+    # Un valor malo en la ÚLTIMA arista o nodo también debe detectarse.
+    G = prepare(make_grid(4, 3, slope=0.05))
+    list(G.edges(data=True))[-1][2]["effort"] = "12.5"          # texto
+    with pytest.raises(TypeError):
+        weights._check_numeric(G)
+
+    G = prepare(make_grid(4, 3, slope=0.05))
+    list(G.edges(data=True))[5][2]["grade"] = float("nan")       # no finito
+    with pytest.raises(TypeError):
+        weights._check_numeric(G)
+
+    G = prepare(make_grid(4, 3, slope=0.05))
+    last_node = list(G.nodes)[-1]
+    G.nodes[last_node]["elevation"] = "3"                        # nodo con texto
+    with pytest.raises(TypeError):
+        weights._check_numeric(G)
 
 
 # --- Análisis -----------------------------------------------------------------------------

@@ -16,6 +16,7 @@ Uso (desde la raíz del repo, la primera vez):
 from __future__ import annotations
 
 import argparse
+import math
 from pathlib import Path
 
 import networkx as nx
@@ -41,40 +42,30 @@ def add_combined_weights(G: nx.MultiDiGraph) -> nx.MultiDiGraph:
     return G
 
 
-def add_blended_weight(G: nx.MultiDiGraph, alpha: float, name: str | None = None) -> str:
-    """Añade un peso mezclado ``(1 - alpha) * length + alpha * effort`` y devuelve su nombre.
-
-    Length y effort están en las mismas unidades (metros), así que se pueden mezclar sin
-    normalizar. alpha=0 es la ruta más corta y alpha=1 la de menor esfuerzo; barrer alpha
-    en [0, 1] da una aproximación del frente de Pareto distancia/esfuerzo.
-    """
-    if not 0.0 <= alpha <= 1.0:
-        raise ValueError("alpha debe estar entre 0 y 1")
-    name = name or f"blend_{alpha:.2f}"
-    for _, _, d in G.edges(data=True):
-        d[name] = (1.0 - alpha) * d["length"] + alpha * d["effort"]
-    return name
-
-
-def blended_min_factor(alpha: float, mode: str) -> float:
-    """Cota inferior de ``blend / length``: para escalar la heurística de A* con ese peso."""
-    return (1.0 - alpha) + alpha * elev.EFFORT_MIN_FACTOR[mode]
+_EDGE_KEYS = ("length", "grade", "effort", "pref_factor", "effort_pref")
 
 
 def _check_numeric(G: nx.MultiDiGraph) -> None:
-    """Falla si, al recargar el graphml, los atributos propios han vuelto como texto."""
-    for _, _, d in G.edges(data=True):
-        for key in ("length", "grade", "effort", "pref_factor", "effort_pref"):
-            if not isinstance(d.get(key), float):
+    """Falla si, al recargar el graphml, algún atributo propio no es un float finito.
+
+    Comprueba TODAS las aristas y TODOS los nodos (no solo el primero): el graphml puede
+    devolver como texto o como NaN solo algunos valores.
+    """
+    for u, v, d in G.edges(data=True):
+        for key in _EDGE_KEYS:
+            value = d.get(key)
+            if not isinstance(value, float) or not math.isfinite(value):
                 raise TypeError(
-                    f"El atributo de arista {key!r} no es float al recargar el grafo "
-                    f"({type(d.get(key)).__name__}). Revisad edge_dtypes en load_graphml."
+                    f"Arista {u}->{v}: el atributo {key!r} no es un float finito al recargar "
+                    f"el grafo (valor: {value!r}). Revisad edge_dtypes en load_graphml."
                 )
-        break
-    for _, d in G.nodes(data=True):
-        if not isinstance(d.get("elevation"), float):
-            raise TypeError("El atributo de nodo 'elevation' no es float al recargar el grafo.")
-        break
+    for n, d in G.nodes(data=True):
+        value = d.get("elevation")
+        if not isinstance(value, float) or not math.isfinite(value):
+            raise TypeError(
+                f"Nodo {n}: 'elevation' no es un float finito al recargar el grafo "
+                f"(valor: {value!r}). Revisad node_dtypes en load_graphml."
+            )
 
 
 def prepare_graph(

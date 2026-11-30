@@ -77,14 +77,42 @@ def effort_factor(grade, mode: str, max_grade: float = MAX_GRADE):
     return float(f) if np.ndim(f) == 0 else f
 
 
-def min_effort_factor(mode: str, max_grade: float = MAX_GRADE, margin: float = 0.999) -> float:
-    """Cota inferior de effort/length para el modo dado (se evalúa en una rejilla fina).
+# Derivada del polinomio de Minetti: 5*280.5 i^4 - 4*58.7 i^3 - 3*76.8 i^2 + 2*51.9 i + 19.6
+_MINETTI_DERIVATIVE = [5 * 280.5, -4 * 58.7, -3 * 76.8, 2 * 51.9, 19.6]
 
-    El ``margin`` < 1 compensa que el mínimo de la rejilla puede quedar justo por encima del
-    mínimo real.
+
+def _walk_min_factor(max_grade: float) -> float:
+    """Mínimo EXACTO del factor a pie en [-max_grade, max_grade].
+
+    Un polinomio continuo alcanza su mínimo en un extremo del intervalo o en una raíz real de
+    su derivada, así que basta evaluar esos candidatos.
     """
-    grid = np.linspace(-max_grade, max_grade, 20001)
-    return float(np.min(effort_factor(grid, mode, max_grade)) * margin)
+    limit = min(max_grade, _MINETTI_RANGE)
+    candidates = [-limit, limit]
+    for root in np.roots(_MINETTI_DERIVATIVE):
+        if abs(root.imag) < 1e-12 and -limit <= root.real <= limit:
+            candidates.append(root.real)
+    return float(np.min(_walk_factor(np.array(candidates))))
+
+
+def _bike_min_factor(max_grade: float) -> float:
+    """Mínimo EXACTO del factor en bici: en subida el factor es >= 1; en bajada es
+    max(suelo, 1 - _BIKE_DOWN * |pendiente|), que es mínimo en la bajada más fuerte."""
+    return max(_BIKE_FLOOR, 1.0 - _BIKE_DOWN * max_grade)
+
+
+_MIN_FACTORS = {"walk": _walk_min_factor, "bike": _bike_min_factor}
+
+
+def min_effort_factor(mode: str, max_grade: float = MAX_GRADE, margin: float = 1.0 - 1e-12) -> float:
+    """Cota inferior EXACTA de effort/length para el modo dado y ``max_grade``.
+
+    Se calcula analíticamente (ver ``_walk_min_factor`` y ``_bike_min_factor``). El ``margin``
+    solo absorbe el error de redondeo de coma flotante (1e-12 relativo).
+    """
+    if mode not in _MIN_FACTORS:
+        raise ValueError(f"mode debe ser 'walk' o 'bike' (recibido: {mode!r})")
+    return float(_MIN_FACTORS[mode](max_grade) * margin)
 
 
 # Cota inferior de effort/length por modo (válida con MAX_GRADE por defecto).
