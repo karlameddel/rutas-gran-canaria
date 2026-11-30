@@ -31,31 +31,55 @@ Todos los algoritmos tienen esta firma:
 - `expanded` = nº de nodos sacados de la cola de prioridad. En Bellman-Ford, nº de relajaciones de aristas (no es comparable con el del resto).
 - Para cargar el grafo: `from src.data.graph_loader import load_graph` y luego `load_graph("drive")`, `load_graph("walk")` o `load_graph("bike")`.
 
+## Fases
+
+### Fase inicial (juntas)
+
+- [x] Estructura del repositorio.
+- [x] Base común: `graph_loader.py` y `common.py` (PR #1 ya integrado en `main`).
+- [x] Contratos comunes: firma de los algoritmos, `RouteResult`, cálculo del coste y recuento de nodos expandidos.
+- [ ] Limpieza: borrar `src/effort/` (duplica `src/criteria/elevation.py`), mover `experiments/make_figures.py` a `src/experiments/`, añadir `__init__.py` en `src/multicriteria/` y `pytest` a `requirements.txt`.
+- [ ] Descargar y guardar en `data/` los grafos `drive`, `walk` y `bike` y comprobar su tamaño (`len(G)`).
+- [ ] PR con la limpieza a `main` antes de abrir las ramas individuales.
+
+### Fase de desarrollo (cada una en su rama)
+
+Ver el reparto de abajo. Una vez integrada la limpieza en `main`, cada una trabaja en su propia rama.
+
+### Fase final (juntas)
+
+- Integración y validación de los métodos.
+- Análisis y discusión de resultados.
+- Conclusiones y trabajo futuro.
+- Revisión de la memoria, del README y de las dependencias (versiones fijadas con `pip freeze`).
+- Preparación de la presentación.
+
+El apartado de uso de IA no se deja para el final: se va rellenando en `docs/ia_log.md` durante todo el proyecto.
+
 ## Reparto
 
 Cada una tiene la misma carga: un bloque de código obligatorio, tests, visualización, un extra opcional y una parte de la memoria.
 
 | | Sara | María | Karla |
 |---|---|---|---|
-| **Código** | Dijkstra, búsqueda bidireccional y Bellman-Ford | A* con 2–3 heurísticas admisibles, benchmark de miles de consultas (nodos expandidos y tiempo) y frente de Pareto distancia/esfuerzo | Elevación y pendiente, modelo de esfuerzo, preferencia de vías y pesos del grafo para bici y a pie |
+| **Código** | Dijkstra, búsqueda bidireccional y Bellman-Ford | A* con 2–3 heurísticas admisibles, benchmark de miles de consultas (nodos expandidos, tiempo y coste) y frente de Pareto distancia/esfuerzo | Elevación y pendiente, modelo de esfuerzo, preferencia de vías y pesos del grafo para bici y a pie |
 | **Tests** | Arnés común en `tests/` que compara con `networkx` en cientos de pares aleatorios (lo primero que sube) y tests de sus algoritmos | Tests de A* y de la admisibilidad de las heurísticas | Tests de pendiente y esfuerzo (sin NaN, esfuerzo nunca por debajo de la cota acordada) |
-| **Visualización** | Mapas folium: rutas de cada algoritmo y comparativa de criterios (coche, bici y a pie; más corta, más rápida y de menor esfuerzo) | Gráficas del benchmark y del frente de Pareto (matplotlib) | Mapa y figuras de zonas aisladas por pendiente (reutiliza las funciones de Sara) |
-| **Archivos** | `dijkstra.py`, `bidirectional.py`, `bellman_ford.py`, `map_visualizer.py`, `tests/test_algorithms.py` | `astar.py`, `heuristics.py`, `benchmark.py`, `config.py`, `multicriteria/pareto.py`, `experiments/make_figures.py` | `criteria/elevation.py`, `criteria/road_preference.py`, `data/weights.py`, `experiments/analysis.py`, `DATA_SOURCES.md` |
+| **Visualización** | Funciones comunes de folium y mapas: rutas de cada algoritmo y comparativa de criterios (coche, bici y a pie; más corta, más rápida y de menor esfuerzo) | Gráficas del benchmark y del frente de Pareto (matplotlib) | Mapa y figuras de zonas aisladas por pendiente (reutiliza las funciones de Sara) |
+| **Archivos** | `dijkstra.py`, `bidirectional.py`, `bellman_ford.py`, `map_visualizer.py`, `networkx_baseline.py`, `tests/test_algorithms.py` | `astar.py`, `heuristics.py`, `benchmark.py`, `config.py`, `multicriteria/pareto.py`, `experiments/make_figures.py` | `criteria/elevation.py`, `criteria/road_preference.py`, `data/weights.py`, `experiments/analysis.py`, `DATA_SOURCES.md` |
 | **Extra (si hay tiempo)** | Isócronas: zona alcanzable desde un punto con Dijkstra con corte | Heurística ALT (landmarks) para A* | Multimodal a pie + guagua (GTFS), solo si se confirma antes que hay datos descargables |
-| **Memoria** | Resumen, introducción, descripción del problema, formulación del camino mínimo como problema de optimización y algoritmos clásicos | Estado del arte, A* y heurísticas, formulación multicriterio, experimentación y resultados | Datos (OSM, elevación, licencias), modelo de esfuerzo, análisis de zonas aisladas, discusión y conclusiones |
+| **Memoria** | Resumen, introducción y motivación, descripción del problema, estado del arte general de caminos mínimos, formulación del camino mínimo como problema de optimización y algoritmos clásicos | Estado del arte de A* y heurísticas, formulación multicriterio, metodología experimental y resultados | Datos (OSM, elevación, licencias), estado del arte de elevación y esfuerzo, modelo de esfuerzo, análisis de zonas aisladas, discusión y conclusiones |
 | **Revisa los PR de** | María | Karla | Sara |
 
-**Juntas:** base común (`graph_loader.py`, `common.py`), `docs/ia_log.md` (apartado de uso de IA, obligatorio: cada una su sección y se actualiza en cada PR), `docs/memoria/referencias.md` (cada una las suyas, verificadas), presentación y revisión final de la memoria.
+**Juntas:** base común, `docs/ia_log.md` (cada una su sección, se actualiza en cada PR), `docs/memoria/referencias.md` (cada una las suyas, verificadas), presentación y revisión final de la memoria.
 
 Las funciones de dibujo de `map_visualizer.py` (Sara) las reutiliza Karla para sus mapas, para no duplicar código.
 
-## Orden de trabajo
+## Organización del trabajo
 
-1. **Sara** sube primero Dijkstra y el arnés de tests (en los primeros días). María y Karla dependen de ello.
-2. **Karla**, a la vez, comprueba que la elevación se descarga, que `grade` y `effort` se guardan y se recargan bien, y avisa pronto si algo falla.
-3. **María** implementa A* y las heurísticas; el benchmark y el Pareto los termina cuando estén los pesos de esfuerzo de Karla.
-4. **Sara** completa bidireccional, Bellman-Ford y los mapas.
-5. **Juntas:** análisis final, memoria y presentación.
+- **NetworkX provisional:** María y Karla pueden usar NetworkX para desarrollar y probar sus partes sin esperar a los algoritmos de Sara. Para que el cambio sea trivial, Sara sube `networkx_baseline.py`: una función con la misma firma que los demás algoritmos que devuelve un `RouteResult` calculado con NetworkX. Cambiarla por el algoritmo propio es una sola línea.
+- **NetworkX como referencia:** también se usa para validar las implementaciones propias (mismos caminos y costes en cientos de pares aleatorios).
+- **Mismas condiciones:** todas las comparaciones de algoritmos se hacen sobre el mismo grafo, las mismas consultas y los mismos pesos. Las consultas se generan con semilla fija desde `config.py`.
+- **Extras:** son opcionales y se abordan únicamente después de completar los requisitos principales.
 
 ## Acuerdos técnicos
 
@@ -67,6 +91,7 @@ Las funciones de dibujo de `map_visualizer.py` (Sara) las reutiliza Karla para s
 ## Cómo trabajamos
 
 - Cada una en su rama (`dijkstra`, `astar`, `elevacion`…). Nada va directo a `main`.
+- Commits pequeños e incrementales siguiendo Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`), con los mensajes en inglés británico.
 - Ningún PR se mergea sin tests que comparen con `networkx` (o, en el caso de esfuerzo, sin sus tests propios).
 - Cada PR lo revisa la persona indicada en la tabla antes de hacer merge.
 - Si alguien necesita cambiar la interfaz común (`common.py`), se avisa a las otras dos antes.
