@@ -1,40 +1,146 @@
-"""Admissible lower bounds, calibrated against actual edge weights."""
+"""Admissible heuristics for shortest-path routing."""
 
-from math import radians, sin, cos, asin, sqrt, inf, isfinite
+import math
+import random
+
+import networkx as nx
+
+EARTH_RADIUS = 6371009
 
 
 def haversine(a, b):
-    lat1, lon1 = map(radians, a)
-    lat2, lon2 = map(radians, b)
+    """Return the great-circle distance in metres."""
+    lat1, lon1 = map(math.radians, a)
+    lat2, lon2 = map(math.radians, b)
+
     q = (
-        sin((lat2 - lat1) / 2) ** 2
-        + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
+        math.sin((lat2 - lat1) / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     )
-    return 2 * 6371009 * asin(sqrt(min(1, max(0, q))))
+
+    return 2 * EARTH_RADIUS * math.asin(math.sqrt(min(1.0, max(0.0, q))))
+
+
+def build_alt_heuristic(G, weight="length", n_landmarks=4, seed=42):
+    """Precompute landmark distances for directed ALT routing."""
+    if n_landmarks < 1:
+        raise ValueError("At least one landmark is required")
+
+    if len(G) == 0:
+        raise ValueError("The graph is empty")
+
+    for _, _, data in G.edges(data=True):
+        cost = float(data[weight])
+
+        if not math.isfinite(cost) or cost < 0:
+            raise ValueError("Invalid edge weight")
+
+    rng = random.Random(seed)
+
+    component = max(
+        nx.strongly_connected_components(G),
+        key=len,
+    )
+
+    nodes = sorted(component, key=repr)
+
+    landmarks = rng.sample(
+        nodes,
+        min(n_landmarks, len(nodes)),
+    )
+
+    reversed_graph = G.reverse(copy=False)
+    tables = []
+
+    for landmark in landmarks:
+        # Distances from the landmark to other nodes.
+        forward = nx.single_source_dijkstra_path_length(
+            G,
+            landmark,
+            weight=weight,
+        )
+
+        # Distances from other nodes to the landmark.
+        backward = nx.single_source_dijkstra_path_length(
+            reversed_graph,
+            landmark,
+            weight=weight,
+        )
+
+        tables.append((forward, backward))
+
+    def estimate(node, target):
+        if node == target:
+            return 0.0
+
+        lower_bound = 0.0
+
+        for forward, backward in tables:
+            if node in forward and target in forward:
+                lower_bound = max(
+                    lower_bound,
+                    forward[target] - forward[node],
+                )
+
+            if node in backward and target in backward:
+                lower_bound = max(
+                    lower_bound,
+                    backward[node] - backward[target],
+                )
+
+        # Small numerical safety margin.
+        return lower_bound * (1.0 - 1e-12)
+
+    return estimate
 
 
 def build_heuristic(G, weight="length", kind="haversine"):
+    """Build a reusable heuristic for a fixed graph and weight.
+
+    Build once and reuse across multiple routing queries.
+    Rebuild after modifying graph topology or edge weights.
+    """
+
     if kind == "zero":
         return lambda u, v: 0.0
+
+    if kind == "alt":
+        return build_alt_heuristic(G, weight)
+
     if kind not in ("haversine", "chord"):
         raise ValueError(f"Unknown heuristic: {kind}")
-    coords = {n: (float(d["y"]), float(d["x"])) for n, d in G.nodes(data=True)}
+
+    coords = {
+        node: (float(data["y"]), float(data["x"])) for node, data in G.nodes(data=True)
+    }
+
     if not all(-90 <= y <= 90 and -180 <= x <= 180 for y, x in coords.values()):
         raise ValueError("Expected unprojected geographic coordinates")
-    factor = inf
-    for u, v, d in G.edges(data=True):
-        w = float(d[weight])
-        if not isfinite(w) or w < 0:
+
+    factor = math.inf
+
+    for u, v, data in G.edges(data=True):
+        cost = float(data[weight])
+
+        if not math.isfinite(cost) or cost < 0:
             raise ValueError("Weights must be finite and non-negative")
+
         distance = haversine(coords[u], coords[v])
+
         if distance > 0:
-            factor = min(factor, w / distance)
-    factor = max(0, factor * (1 - 1e-12)) if isfinite(factor) else 0.0
+            factor = min(factor, cost / distance)
+
+    if math.isfinite(factor):
+        factor = max(0.0, factor * (1.0 - 1e-12))
+    else:
+        factor = 0.0
 
     def estimate(u, v):
         distance = haversine(coords[u], coords[v])
+
         if kind == "chord":
-            distance = 2 * 6371009 * sin(distance / (2 * 6371009))
+            distance = 2 * EARTH_RADIUS * math.sin(distance / (2 * EARTH_RADIUS))
+
         return factor * distance
 
     return estimate

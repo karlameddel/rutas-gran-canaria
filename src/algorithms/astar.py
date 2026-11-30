@@ -9,6 +9,15 @@ from .heuristics import build_heuristic
 
 
 def astar(G, source, target, weight="length", heuristic=None):
+    """Find an optimal route using A*.
+
+    For repeated queries, build the heuristic once with
+    build_heuristic(G, weight, kind) and pass it explicitly.
+
+    Rebuild the heuristic if the graph or its weights change.
+    If no heuristic is supplied, preprocessing is performed
+    for the current call.
+    """
     if source not in G or target not in G:
         raise nx.NodeNotFound("Source or target is not in the graph")
     if heuristic is None:
