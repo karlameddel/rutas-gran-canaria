@@ -3,7 +3,7 @@ networkx
 folium
 numpy
 pandas
-matplotlib
+matplotlib>=3.9
 scikit-learn
 rasterio
 jupyter

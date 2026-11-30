@@ -95,4 +95,8 @@ Las funciones de dibujo de `map_visualizer.py` (Sara) las reutiliza Karla para s
 - Ningún PR se mergea sin tests que comparen con `networkx` (o, en el caso de esfuerzo, sin sus tests propios).
 - Cada PR lo revisa la persona indicada en la tabla antes de hacer merge.
 - Si alguien necesita cambiar la interfaz común (`common.py`), se avisa a las otras dos antes.
-- Cada una anota en `docs/ia_log.md` qué le pidió a la IA y qué errores encontró, a medida que trabaja.
+- Cada una anota en `docs/ia_log.md` qué le pidió a la IA y qué errores encontró, a medida que trabaja.ç
+
+- **Heurísticas admisibles:** A* utiliza las variantes Zero, Haversine y ALT (landmarks). La heurística Haversine se escala mediante una cota inferior calculada a partir de los pesos reales de las aristas del grafo. Esta estrategia permite trabajar con distancia, tiempo y esfuerzo sin asumir una constante específica del modelo. Las heurísticas se construyen una sola vez mediante `build_heuristic` y se reutilizan durante el benchmark. Deben reconstruirse si cambia el grafo o sus pesos. ALT utiliza cuatro landmarks seleccionados con semilla fija y distancias precalculadas en ambos sentidos.
+
+- **Optimización multicriterio:** se utiliza la convención alfa=0 para minimizar distancia y alfa=1 para minimizar esfuerzo. El barrido mediante suma ponderada proporciona una aproximación del frente de Pareto, ya que no garantiza encontrar todas las soluciones no dominadas.
