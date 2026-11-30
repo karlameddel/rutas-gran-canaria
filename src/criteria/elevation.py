@@ -30,6 +30,7 @@ import numpy as np
 # --- Parámetros ---------------------------------------------------------------------------
 
 MAX_GRADE = 0.30             # pendiente máxima (30 %). Más allá suele ser ruido del MDT.
+SMOOTH_MAX_DISTANCE = 30.0   # m. El suavizado solo promedia con vecinos a esta distancia o menos.
 MIN_VALID_ELEVATION = -100.0  # m. Fuera de [MIN, MAX] se considera valor inválido (nodata).
 MAX_VALID_ELEVATION = 3000.0  # m. (el techo de Gran Canaria es ~1950 m)
 
@@ -190,31 +191,68 @@ def fill_missing_elevations(G: nx.MultiDiGraph, max_iter: int = 50) -> nx.MultiD
     return G
 
 
-def smooth_elevations(G: nx.MultiDiGraph, iterations: int = 1) -> nx.MultiDiGraph:
-    """Suaviza la elevación (media del nodo y sus vecinos) para reducir el ruido del MDT.
+def _neighbour_distances(G: nx.MultiDiGraph, n) -> dict:
+    """{vecino: longitud mínima de arista (m) entre n y ese vecino, en cualquier sentido}."""
+    dist: dict = {}
+    for adjacency in (G.succ[n], G.pred[n]):
+        for m, parallel in adjacency.items():
+            if m == n:
+                continue
+            length = min(d.get("length", math.inf) for d in parallel.values())
+            dist[m] = min(dist.get(m, math.inf), length)
+    return dist
 
-    El ruido se nota sobre todo en aristas cortas, donde un salto de pocos metros del MDT
-    se convierte en una pendiente enorme.
+
+def smooth_elevations(
+    G: nx.MultiDiGraph,
+    iterations: int = 1,
+    max_distance: float | None = SMOOTH_MAX_DISTANCE,
+) -> nx.MultiDiGraph:
+    """Suaviza la elevación para reducir el ruido del MDT.
+
+    Cada nodo pasa a ser la media de sí mismo y de sus vecinos **a ``max_distance`` metros o
+    menos** (por la arista que los une). Los vecinos lejanos no cuentan: promediar con un nodo
+    a 1,5 km puede invertir la pendiente de una arista corta (una cima que baja un 25 % hacia
+    su vecino a 20 m pasaría a subir). Con ``max_distance=None`` se promedia con todos los
+    vecinos (comportamiento antiguo, solo útil para comparar).
+
+    El ruido del MDT se nota sobre todo en aristas cortas, que son justo las que se suavizan.
+    Un nodo sin vecinos cercanos no cambia.
     """
+    limit = math.inf if max_distance is None else max_distance
+    near = {n: [m for m, d in _neighbour_distances(G, n).items() if d <= limit] for n in G.nodes}
     for _ in range(iterations):
         new = {}
-        for n in G.nodes:
-            zs = [G.nodes[m]["elevation"] for m in set(nx.all_neighbors(G, n)) if m != n]
+        for n, neighbours in near.items():
             z0 = G.nodes[n]["elevation"]
-            new[n] = (z0 + sum(zs)) / (1 + len(zs)) if zs else z0
+            if neighbours:
+                zs = [G.nodes[m]["elevation"] for m in neighbours]
+                new[n] = (z0 + sum(zs)) / (1 + len(zs))
+            else:
+                new[n] = z0
         nx.set_node_attributes(G, new, "elevation")
     return G
 
 
-def add_node_elevations(G: nx.MultiDiGraph, dem_paths, smooth_iterations: int = 1):
-    """Añade el atributo ``elevation`` (m) a cada nodo a partir del MDT."""
+def add_node_elevations(
+    G: nx.MultiDiGraph,
+    dem_paths,
+    smooth_iterations: int = 1,
+    smooth_max_distance: float | None = SMOOTH_MAX_DISTANCE,
+):
+    """Añade ``elevation`` (m, suavizada) y ``elevation_raw`` (m, sin suavizar) a cada nodo.
+
+    ``elevation_raw`` permite comparar con y sin suavizado (``smoothing_report``) sin volver
+    a leer el MDT.
+    """
     nodes = list(G.nodes)
     xs = [G.nodes[n]["x"] for n in nodes]
     ys = [G.nodes[n]["y"] for n in nodes]
     elev = sample_dem(dem_paths, xs, ys)
     nx.set_node_attributes(G, {n: float(z) for n, z in zip(nodes, elev)}, "elevation")
     fill_missing_elevations(G)
-    smooth_elevations(G, smooth_iterations)
+    nx.set_node_attributes(G, {n: G.nodes[n]["elevation"] for n in nodes}, "elevation_raw")
+    smooth_elevations(G, smooth_iterations, smooth_max_distance)
     return G
 
 
@@ -224,6 +262,10 @@ def add_edge_grades(G: nx.MultiDiGraph, max_grade: float = MAX_GRADE) -> nx.Mult
     """Añade ``grade`` (fracción, con signo) a cada arista dirigida u->v.
 
     Positiva si se sube al ir de u a v. Se recorta a [-max_grade, max_grade].
+
+    LIMITACIÓN: la pendiente sale solo de la elevación de los dos extremos de la arista. En
+    aristas largas (el 16 % mide más de 200 m) promedia relieve intermedio (barrancos, lomas)
+    que el modelo no ve. Anotadlo en la memoria.
     """
     for u, v, data in G.edges(data=True):
         length = data.get("length", 0.0)
@@ -246,9 +288,8 @@ def add_edge_effort(G: nx.MultiDiGraph, mode: str, max_grade: float = MAX_GRADE)
     return G
 
 
-def grade_stats(G: nx.MultiDiGraph) -> dict:
-    """Resumen de |pendiente| en el grafo. Útil para comprobar que el MDT no mete ruido."""
-    g = np.abs(np.array([d["grade"] for _, _, d in G.edges(data=True)], dtype=float))
+def _stats(g: np.ndarray) -> dict:
+    g = np.abs(g)
     return {
         "aristas": int(g.size),
         "media_abs": float(g.mean()),
@@ -259,3 +300,49 @@ def grade_stats(G: nx.MultiDiGraph) -> dict:
         "frac_sobre_10pct": float(np.mean(g > 0.10)),
         "frac_en_el_tope": float(np.mean(g >= MAX_GRADE - 1e-12)),
     }
+
+
+def grade_stats(G: nx.MultiDiGraph) -> dict:
+    """Resumen de |pendiente| en el grafo. Útil para comprobar que el MDT no mete ruido."""
+    return _stats(np.array([d["grade"] for _, _, d in G.edges(data=True)], dtype=float))
+
+
+def _grades_from(G: nx.MultiDiGraph, attr: str, max_grade: float) -> np.ndarray:
+    """Pendientes (con signo, recortadas) calculadas desde el atributo de nodo ``attr``."""
+    out = []
+    for u, v, d in G.edges(data=True):
+        length = d.get("length", 0.0)
+        g = (G.nodes[v][attr] - G.nodes[u][attr]) / length if length and length > 0 else 0.0
+        out.append(max(-max_grade, min(max_grade, g)))
+    return np.array(out, dtype=float)
+
+
+def smoothing_report(
+    G: nx.MultiDiGraph,
+    iterations: int = 1,
+    max_distance: float | None = SMOOTH_MAX_DISTANCE,
+    max_grade: float = MAX_GRADE,
+    flip_threshold: float = 0.02,
+) -> dict:
+    """Compara las pendientes sin suavizar, con el suavizado local y con el antiguo (todos los
+    vecinos), partiendo de ``elevation_raw``. No modifica ``G``.
+
+    Devuelve ``{variante: estadísticas}``; cada variante (salvo "sin_suavizar") incluye
+    ``frac_pendiente_invertida``: fracción de aristas con |pendiente sin suavizar| >
+    ``flip_threshold`` cuyo signo pasa a ser el opuesto al suavizar (quedar en llano no cuenta).
+    """
+    if any("elevation_raw" not in d for _, d in G.nodes(data=True)):
+        raise ValueError("Faltan 'elevation_raw': preparad el grafo con add_node_elevations.")
+    raw = _grades_from(G, "elevation_raw", max_grade)
+    report = {"sin_suavizar": _stats(raw)}
+    for name, dist in (("suavizado_local", max_distance), ("suavizado_todos_los_vecinos", None)):
+        H = G.copy()
+        nx.set_node_attributes(H, {n: d["elevation_raw"] for n, d in H.nodes(data=True)}, "elevation")
+        smooth_elevations(H, iterations, dist)
+        g = _grades_from(H, "elevation", max_grade)
+        mask = np.abs(raw) > flip_threshold
+        flips = float(np.mean(g[mask] * raw[mask] < 0)) if mask.any() else 0.0
+        stats = _stats(g)
+        stats["frac_pendiente_invertida"] = flips
+        report[name] = stats
+    return report

@@ -165,10 +165,62 @@ def test_fill_missing_raises_when_nothing_to_propagate():
 
 
 def test_smoothing_reduces_spikes():
-    G = make_graph({0: (0, 0, 0.0), 1: (0, 0, 10.0), 2: (0, 0, 0.0)}, [(0, 1, 50), (1, 2, 50)])
+    G = make_graph({0: (0, 0, 0.0), 1: (0, 0, 10.0), 2: (0, 0, 0.0)}, [(0, 1, 20), (1, 2, 20)])
     elev.smooth_elevations(G, 1)
     assert G.nodes[1]["elevation"] == pytest.approx(10.0 / 3)
     assert G.nodes[0]["elevation"] == pytest.approx(5.0)
+
+
+def test_smoothing_ignores_far_neighbours():
+    # Vecinos a 50 m (> 30 m por defecto): no se promedia nada.
+    G = make_graph({0: (0, 0, 0.0), 1: (0, 0, 10.0), 2: (0, 0, 0.0)}, [(0, 1, 50), (1, 2, 50)])
+    elev.smooth_elevations(G, 1)
+    assert [G.nodes[n]["elevation"] for n in (0, 1, 2)] == [0.0, 10.0, 0.0]
+    # Con max_distance=None se vuelve al comportamiento antiguo (todos los vecinos).
+    elev.smooth_elevations(G, 1, max_distance=None)
+    assert G.nodes[1]["elevation"] == pytest.approx(10.0 / 3)
+
+
+def test_smoothing_does_not_invert_a_short_edge_because_of_a_far_neighbour():
+    # Caso de la revisión: cima a 300 m, vecino a 20 m (295 m) y otro a 1,5 km (150 m).
+    # La arista de 20 m baja un 25 %; el suavizado no puede hacerla subir.
+    nodes = {"top": (0, 0, 300.0), "near": (0, 0, 295.0), "far": (0, 0, 150.0)}
+    edges = [("top", "near", 20), ("top", "far", 1500)]
+
+    def grade_top_to_near(max_distance):
+        G = make_graph(nodes, edges)
+        elev.smooth_elevations(G, 1, max_distance)
+        elev.add_edge_grades(G)
+        return G["top"]["near"][0]["grade"]
+
+    assert grade_top_to_near(None) > 0.0          # promediando con todos: pendiente invertida
+    assert grade_top_to_near(30.0) == pytest.approx(0.0)   # local: la arista queda en llano
+    assert grade_top_to_near(30.0) <= 0.0
+
+
+def test_smoothing_report_counts_inverted_slopes():
+    G = make_graph({"top": (0, 0, 300.0), "near": (0, 0, 295.0), "far": (0, 0, 150.0)},
+                   [("top", "near", 20), ("top", "far", 1500)])
+    for n, d in G.nodes(data=True):
+        d["elevation_raw"] = d["elevation"]
+    report = elev.smoothing_report(G)
+    assert report["suavizado_local"]["frac_pendiente_invertida"] == 0.0
+    assert report["suavizado_todos_los_vecinos"]["frac_pendiente_invertida"] > 0.0
+    assert report["sin_suavizar"]["aristas"] == G.number_of_edges()
+
+
+def test_smoothing_report_needs_raw_elevation():
+    G = make_graph({0: (0, 0, 0.0), 1: (0, 0, 1.0)}, [(0, 1, 20)])
+    with pytest.raises(ValueError):
+        elev.smoothing_report(G)
+
+
+def test_add_node_elevations_keeps_the_raw_elevation(monkeypatch):
+    G = make_graph({0: (0, 0, 0.0), 1: (0, 0, 0.0), 2: (0, 0, 0.0)}, [(0, 1, 20), (1, 2, 20)])
+    monkeypatch.setattr(elev, "sample_dem", lambda paths, xs, ys: np.array([0.0, 10.0, 0.0]))
+    elev.add_node_elevations(G, "dummy.tif")
+    assert G.nodes[1]["elevation_raw"] == 10.0
+    assert G.nodes[1]["elevation"] == pytest.approx(10.0 / 3)
 
 
 def test_grades_have_sign_and_effort_is_directional():
@@ -261,9 +313,36 @@ def test_isolation_is_zero_on_flat_terrain():
 
 def test_isolation_is_positive_when_going_uphill():
     G = prepare(make_grid(30, 5, slope=0.10))
-    df = analysis.isolation_index(G, radius=500, n_origins=len(G))
+    df = analysis.isolation_index(G, radius=500, n_origins=len(G), primary="out")
     foot_of_the_slope = df[df["node"] == (0, 2)]["isolation"].iloc[0]
     assert foot_of_the_slope > 0.2
+
+
+def test_isolation_top_of_slope_looks_accessible_going_out_but_not_coming_back():
+    # Caso de la revisión: arriba de la cuesta, salir (bajar) cuesta menos que el llano,
+    # pero volver (subir) cuesta más. Solo medir la salida da una falsa accesibilidad.
+    G = prepare(make_grid(30, 5, slope=0.10))
+    # radius=450: con 100 m por paso, 500 caería justo entre dos escalones y ocultaría el efecto.
+    df = analysis.isolation_index(G, radius=450, n_origins=len(G))
+    top = df[df["node"] == (29, 2)].iloc[0]
+    assert top["isolation_out"] < 0.0
+    assert top["isolation_in"] > 0.0
+    assert top["isolation_round_trip"] > 0.0
+    assert top["isolation"] == top["isolation_round_trip"]
+
+
+def test_isolation_round_trip_is_never_better_than_the_best_direction():
+    G = prepare(make_grid(20, 4, slope=0.08))
+    df = analysis.isolation_index(G, radius=400, n_origins=len(G))
+    assert (df["reach_effort_round_trip"] <= df[["reach_effort_out", "reach_effort_in"]].min(axis=1)).all()
+
+
+def test_isolation_primary_selects_the_column_and_is_validated():
+    G = prepare(make_grid(10, 4, slope=0.08))
+    df = analysis.isolation_index(G, radius=400, n_origins=len(G), primary="out")
+    assert (df["isolation"] == df["isolation_out"]).all()
+    with pytest.raises(ValueError):
+        analysis.isolation_index(G, primary="ida")
 
 
 def test_isolation_accepts_custom_reach_function():

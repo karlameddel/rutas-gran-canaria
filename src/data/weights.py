@@ -26,7 +26,7 @@ from src.criteria import road_preference as pref
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
-NODE_DTYPES = {"elevation": float}
+NODE_DTYPES = {"elevation": float, "elevation_raw": float}
 EDGE_DTYPES = {
     "grade": float,
     "effort": float,
@@ -73,11 +73,15 @@ def prepare_graph(
     dem_paths=None,
     force: bool = False,
     smooth_iterations: int = 1,
+    smooth_max_distance: float | None = elev.SMOOTH_MAX_DISTANCE,
 ) -> nx.MultiDiGraph:
     """Devuelve el grafo de ``mode`` ("walk" o "bike") con todos los pesos del proyecto.
 
     La primera vez hay que pasar ``dem_paths`` (ruta o lista de rutas del MDT); después se
     lee de ``data/gran_canaria_{mode}_effort.graphml``.
+
+    Los parámetros de suavizado solo se aplican al calcular (primera vez o con ``force``): la
+    caché no recuerda con qué parámetros se hizo. Si los cambiáis, usad ``force=True``.
     """
     if mode not in ("walk", "bike"):
         raise ValueError("El esfuerzo solo está definido para 'walk' y 'bike'.")
@@ -95,7 +99,7 @@ def prepare_graph(
     from src.data.graph_loader import load_graph
 
     G = load_graph(mode)
-    elev.add_node_elevations(G, dem_paths, smooth_iterations)
+    elev.add_node_elevations(G, dem_paths, smooth_iterations, smooth_max_distance)
     elev.add_edge_grades(G)
     elev.add_edge_effort(G, mode)
     pref.add_road_preference(G, mode)
@@ -110,13 +114,27 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Prepara el grafo con pendiente y esfuerzo.")
     p.add_argument("--mode", choices=["walk", "bike"], default="walk")
     p.add_argument("--dem", nargs="+", required=True, help="GeoTIFF(s) del MDT")
-    p.add_argument("--smooth", type=int, default=1, help="iteraciones de suavizado de elevación")
+    p.add_argument("--smooth", type=int, default=1,
+                   help="iteraciones de suavizado de elevación (0 = sin suavizar)")
+    p.add_argument("--smooth-distance", type=float, default=elev.SMOOTH_MAX_DISTANCE,
+                   help="solo se promedia con vecinos a esta distancia (m) o menos; "
+                        "0 = no suavizar")
     p.add_argument("--force", action="store_true", help="recalcular aunque exista la caché")
     a = p.parse_args()
-    G = prepare_graph(a.mode, a.dem, force=a.force, smooth_iterations=a.smooth)
+    iterations = 0 if a.smooth_distance <= 0 else a.smooth
+    G = prepare_graph(a.mode, a.dem, force=a.force, smooth_iterations=iterations,
+                      smooth_max_distance=a.smooth_distance)
     print(f"Nodos: {len(G):,}  Aristas: {G.number_of_edges():,}")
+    print("\nPendiente del grafo guardado:")
     for k, v in elev.grade_stats(G).items():
         print(f"  {k}: {v:.4f}" if isinstance(v, float) else f"  {k}: {v}")
+    print("\nEfecto del suavizado (desde elevation_raw):")
+    for name, stats in elev.smoothing_report(
+            G, max(a.smooth, 1),
+            a.smooth_distance if a.smooth_distance > 0 else elev.SMOOTH_MAX_DISTANCE).items():
+        print(f"  [{name}]")
+        for k, v in stats.items():
+            print(f"    {k}: {v:.4f}" if isinstance(v, float) else f"    {k}: {v}")
 
 
 if __name__ == "__main__":

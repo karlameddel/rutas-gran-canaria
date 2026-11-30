@@ -7,6 +7,13 @@ Dos análisis sobre un grafo ya preparado con ``src.data.weights.prepare_graph``
    llano). En terreno llano ambos coinciden (índice 0). Un índice de 0,3 significa que, con
    el esfuerzo de caminar R metros en llano, se alcanza un 30 % menos de nodos que con R
    metros de distancia. Negativo = la pendiente ayuda (bajadas).
+   Se calcula en tres sentidos, porque bajar cuesta menos que el llano y las zonas altas
+   salen muy accesibles si solo se mide salir:
+     * ``out``:        salir del origen (ida).
+     * ``in``:         llegar al origen (vuelta, sobre el grafo invertido).
+     * ``round_trip``: ida y vuelta con un presupuesto TOTAL de R (nodos v con
+                       coste(origen->v) + coste(v->origen) <= R). Es el valor por defecto de la
+                       columna ``isolation``.
 2. ``route_comparison``: en pares aleatorios, cuánto esfuerzo extra cuesta la ruta más corta
    frente a la de menor esfuerzo, y cuánta distancia extra tiene la ruta de menor esfuerzo.
 
@@ -26,8 +33,12 @@ from pathlib import Path
 import networkx as nx
 import pandas as pd
 
+try:  # SEED vive en src/config.py desde la PR de María; hasta entonces, valor por defecto
+    from src.config import SEED
+except ImportError:
+    SEED = 42
+
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "results"
-SEED = 42  # pasar a config.SEED cuando exista config.py
 
 
 # --- Caminos mínimos por defecto (NetworkX) -----------------------------------------------
@@ -47,6 +58,21 @@ def _nx_route(G, source, target, weight):
 
 # --- 1. Índice de aislamiento -------------------------------------------------------------
 
+DIRECTIONS = ("out", "in", "round_trip")
+
+
+def _reach_sizes(G, rev, n, radius, weight, reach_fn) -> dict:
+    """Nº de nodos alcanzables desde ``n`` con presupuesto ``radius`` en cada sentido.
+
+    ``out``/``in`` usan ``radius`` en un solo sentido; ``round_trip`` cuenta los nodos con
+    ida + vuelta <= radius (cada tramo por separado no puede pasar de radius).
+    """
+    out = reach_fn(G, n, radius, weight)
+    back = reach_fn(rev, n, radius, weight)
+    round_trip = sum(1 for v, c in out.items() if v in back and c + back[v] <= radius + 1e-9)
+    return {"out": len(out), "in": len(back), "round_trip": round_trip}
+
+
 def isolation_index(
     G,
     radius: float = 1500.0,
@@ -55,29 +81,42 @@ def isolation_index(
     weight: str = "effort",
     baseline: str = "length",
     reach_fn=None,
+    primary: str = "round_trip",
 ) -> pd.DataFrame:
     """Índice de aislamiento por origen: ``1 - alcanzados_con_esfuerzo / alcanzados_con_distancia``.
 
-    ``reach_fn(G, source, radius, weight) -> dict`` con los nodos alcanzables (clave = nodo).
+    Columnas ``isolation_out``, ``isolation_in`` e ``isolation_round_trip`` (ver el docstring
+    del módulo); ``isolation`` es una copia de la de ``primary`` (por defecto ``round_trip``)
+    y es la que usan ``summarize_by_cell`` y ``plot_isolation``.
+
+    ``reach_fn(G, source, radius, weight) -> dict`` con los nodos alcanzables y su coste
+    (clave = nodo). Se llama también con el grafo invertido (``G.reverse``) para el sentido
+    ``in``.
     """
+    if primary not in DIRECTIONS:
+        raise ValueError(f"primary debe ser uno de {DIRECTIONS} (recibido: {primary!r})")
     reach_fn = reach_fn or _nx_reach
+    rev = G.reverse(copy=False)
     rng = random.Random(seed)
     nodes = list(G.nodes)
     origins = rng.sample(nodes, min(n_origins, len(nodes)))
     rows = []
     for n in origins:
-        by_length = len(reach_fn(G, n, radius, baseline))
-        by_effort = len(reach_fn(G, n, radius, weight))
+        by_length = _reach_sizes(G, rev, n, radius, baseline, reach_fn)
+        by_effort = _reach_sizes(G, rev, n, radius, weight, reach_fn)
         d = G.nodes[n]
-        rows.append({
+        row = {
             "node": n,
             "x": d["x"],
             "y": d["y"],
             "elevation": d.get("elevation", float("nan")),
-            "reach_length": by_length,
-            "reach_effort": by_effort,
-            "isolation": 1.0 - by_effort / by_length if by_length else 0.0,
-        })
+        }
+        for k in DIRECTIONS:
+            row[f"reach_length_{k}"] = by_length[k]
+            row[f"reach_effort_{k}"] = by_effort[k]
+            row[f"isolation_{k}"] = 1.0 - by_effort[k] / by_length[k] if by_length[k] else 0.0
+        row["isolation"] = row[f"isolation_{primary}"]
+        rows.append(row)
     return pd.DataFrame(rows)
 
 
@@ -210,6 +249,10 @@ def main() -> None:
     p.add_argument("--radius", type=float, default=1500.0, help="presupuesto en metros")
     p.add_argument("--origins", type=int, default=300)
     p.add_argument("--pairs", type=int, default=200)
+    p.add_argument("--primary", choices=DIRECTIONS, default="round_trip",
+                   help="sentido que va a la columna 'isolation' (y a las figuras)")
+    p.add_argument("--algo", choices=["networkx", "dijkstra"], default="networkx",
+                   help="algoritmo de caminos mínimos para route_comparison")
     a = p.parse_args()
 
     from src.data.weights import prepare_graph
@@ -217,12 +260,20 @@ def main() -> None:
     G = prepare_graph(a.mode)
     RESULTS_DIR.mkdir(exist_ok=True)
 
-    iso = isolation_index(G, a.radius, a.origins)
+    route_fn = None
+    if a.algo == "dijkstra":
+        from src.algorithms.dijkstra import dijkstra
+
+        def route_fn(G_, s, t, w):
+            return dijkstra(G_, s, t, w).path or None
+
+    iso = isolation_index(G, a.radius, a.origins, primary=a.primary)
     iso.to_csv(RESULTS_DIR / f"isolation_{a.mode}.csv", index=False)
     summarize_by_cell(iso).to_csv(RESULTS_DIR / f"isolation_cells_{a.mode}.csv", index=False)
     plot_isolation(iso, RESULTS_DIR / f"isolation_{a.mode}.png")
+    print(iso[[f"isolation_{k}" for k in DIRECTIONS]].describe().round(3))
 
-    cmp_ = route_comparison(G, a.pairs)
+    cmp_ = route_comparison(G, a.pairs, route_fn=route_fn)
     cmp_.to_csv(RESULTS_DIR / f"route_comparison_{a.mode}.csv", index=False)
     print(summarize_routes(cmp_).round(2))
 
