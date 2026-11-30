@@ -1,4 +1,5 @@
 """A* on a directed OSMnx multigraph."""
+
 from heapq import heappush, heappop
 from itertools import count
 from math import inf
@@ -7,9 +8,9 @@ from .common import RouteResult, edge_weight, reconstruct_path
 from .heuristics import build_heuristic
 
 
-def astar(G, source, target, weight='length', heuristic=None):
+def astar(G, source, target, weight="length", heuristic=None):
     if source not in G or target not in G:
-        raise nx.NodeNotFound('Source or target is not in the graph')
+        raise nx.NodeNotFound("Source or target is not in the graph")
     if heuristic is None:
         heuristic = build_heuristic(G, weight)
     elif isinstance(heuristic, str):
@@ -31,5 +32,8 @@ def astar(G, source, target, weight='length', heuristic=None):
             if candidate < costs.get(v, inf):
                 costs[v] = candidate
                 parents[v] = u
-                heappush(queue, (candidate + heuristic(v,target), next(serial), candidate, v))
+                heappush(
+                    queue,
+                    (candidate + heuristic(v, target), next(serial), candidate, v),
+                )
     return RouteResult([], inf, expanded)
