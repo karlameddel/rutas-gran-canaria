@@ -9,13 +9,14 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
+from src.algorithms.bidirectional import bidirectional
 from src.algorithms.dijkstra import dijkstra
 from src.algorithms.networkx_baseline import networkx_baseline
 
 ALGORITHMS = {
     "dijkstra": dijkstra,
     "networkx_baseline": networkx_baseline,
-    # "bidirectional": bidirectional,
+    "bidirectional": bidirectional,
     # "bellman_ford": bellman_ford,
 }
 WEIGHTS = ["length", "travel_time"]
