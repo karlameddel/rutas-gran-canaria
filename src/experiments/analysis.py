@@ -444,7 +444,8 @@ def main() -> None:
     p.add_argument("--primary", choices=DIRECTIONS, default="round_trip",
                    help="sentido que va a la columna 'isolation' (y a las figuras)")
     p.add_argument("--algo", choices=["networkx", "dijkstra"], default="networkx",
-                   help="algoritmo de caminos mínimos para route_comparison")
+                    help="algoritmo de caminos mínimos: dijkstra usa dijkstra_reach "
+                        "(isócronas) para el aislamiento y dijkstra para route_comparison")
     p.add_argument("--radii", type=float, nargs="+", default=None,
                    help="radios para el análisis de sensibilidad (p. ej. 500 1000 1500 3000)")
     a = p.parse_args()
@@ -458,14 +459,18 @@ def main() -> None:
     max_dist = a.max_dist if a.max_dist is not None else MAX_DIST[a.mode]
 
     route_fn = None
+    reach_fn = None
     if a.algo == "dijkstra":
         from src.algorithms.dijkstra import dijkstra
+        from src.algorithms.isochrones import dijkstra_reach
+
+        reach_fn = dijkstra_reach
 
         def route_fn(G_, s, t, w):
             return dijkstra(G_, s, t, w).path or None
 
     iso = isolation_index(G, a.radius, a.origins, primary=a.primary, zone=zone,
-                          min_reach=a.min_reach)
+                          min_reach=a.min_reach, reach_fn=reach_fn)
     iso.to_csv(RESULTS_DIR / f"isolation_{tag}.csv", index=False)
     summarize_by_cell(iso).to_csv(RESULTS_DIR / f"isolation_cells_{tag}.csv", index=False)
     by_elev = summarize_by_elevation(iso)
@@ -484,7 +489,7 @@ def main() -> None:
 
     if a.radii:
         sens = radius_sensitivity(G, a.radii, n_origins=a.origins, primary=a.primary,
-                                  zone=zone, min_reach=a.min_reach)
+                                    zone=zone, min_reach=a.min_reach, reach_fn=reach_fn)
         sens.to_csv(RESULTS_DIR / f"isolation_radius_{tag}.csv", index=False)
         print("\nSensibilidad al radio:")
         print(sens.round(3).to_string(index=False))
