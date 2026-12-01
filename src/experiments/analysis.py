@@ -48,13 +48,19 @@ except ImportError:
     SEED = 42
 
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "results"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
-# Zonas de estudio: (lon_min, lat_min, lon_max, lat_max).
-# Las Palmas: rectángulo APROXIMADO alrededor de la ciudad; ajustadlo mirando un mapa y
-# documentad en la memoria el que uséis.
+# Zonas de estudio. Cada valor puede ser:
+#   * None: toda la isla;
+#   * una tupla (lon_min, lat_min, lon_max, lat_max);
+#   * un texto: el límite administrativo de OSM con ese nombre (``ox.geocode_to_gdf``).
+#     La primera vez se descarga y se guarda en data/zona_<nombre>.geojson; después se lee
+#     de ahí, así que todas usamos el mismo polígono.
+# Las Palmas: límite del MUNICIPIO. Un rectángulo dejaba fuera el 25 % de sus nodos
+# (Tamaraceite al oeste, Marzagán al sur), justo la parte alta, y sesgaba el índice a la baja.
 ZONES = {
     "isla": None,
-    "laspalmas": (-15.47, 28.05, -15.40, 28.18),
+    "laspalmas": "Las Palmas de Gran Canaria, Spain",
 }
 MIN_REACH = 20                              # nodos mínimos alcanzables para que un origen cuente
 MAX_DIST = {"walk": 3000.0, "bike": 8000.0}  # m en línea recta, pares de route_comparison
@@ -76,12 +82,63 @@ def _nx_route(G, source, target, weight):
         return None
 
 
-def _nodes_in(G, bbox) -> list:
-    """Nodos dentro de ``bbox`` = (lon_min, lat_min, lon_max, lat_max); todos si es None."""
-    if bbox is None:
-        return list(G.nodes)
-    x0, y0, x1, y1 = bbox
-    return [n for n, d in G.nodes(data=True) if x0 <= d["x"] <= x1 and y0 <= d["y"] <= y1]
+def load_zone(name: str):
+    """Devuelve la zona ``name`` de ``ZONES`` lista para ``isolation_index(zone=...)``.
+
+    Para una zona con nombre de OSM devuelve un polígono de shapely (lon/lat, EPSG:4326),
+    leído de ``data/zona_<name>.geojson`` o, si no existe, descargado y guardado ahí.
+    """
+    if name not in ZONES:
+        raise ValueError(f"Zona desconocida {name!r}; opciones: {list(ZONES)}")
+    spec = ZONES[name]
+    if spec is None or isinstance(spec, tuple):
+        return spec
+    import geopandas as gpd
+
+    path = DATA_DIR / f"zona_{name}.geojson"
+    if path.exists():
+        gdf = gpd.read_file(path)
+    else:
+        import osmnx as ox
+
+        gdf = ox.geocode_to_gdf(spec)[["geometry"]]
+        DATA_DIR.mkdir(exist_ok=True)
+        gdf.to_file(path, driver="GeoJSON")
+    gdf = gdf.to_crs(4326)
+    geoms = gdf.geometry
+    return geoms.union_all() if hasattr(geoms, "union_all") else geoms.unary_union
+
+
+def _inside(zone, xs, ys) -> np.ndarray:
+    """Máscara booleana de los puntos (lon, lat) dentro de ``zone``.
+
+    ``zone``: None (todo), tupla (lon_min, lat_min, lon_max, lat_max), función
+    ``f(xs, ys) -> máscara`` o geometría de shapely (polígono o multipolígono).
+    """
+    xs = np.asarray(xs, dtype=float)
+    ys = np.asarray(ys, dtype=float)
+    if zone is None:
+        return np.ones(xs.shape, dtype=bool)
+    if isinstance(zone, tuple):
+        x0, y0, x1, y1 = zone
+        return (xs >= x0) & (xs <= x1) & (ys >= y0) & (ys <= y1)
+    if callable(zone):
+        return np.asarray(zone(xs, ys), dtype=bool)
+    import shapely
+
+    if hasattr(shapely, "contains_xy"):          # shapely >= 2.0
+        return np.asarray(shapely.contains_xy(zone, xs, ys), dtype=bool)
+    from shapely.geometry import Point             # shapely 1.x (más lento)
+    return np.array([zone.contains(Point(x, y)) for x, y in zip(xs, ys)], dtype=bool)
+
+
+def _nodes_in(G, zone) -> list:
+    """Nodos de ``G`` dentro de ``zone`` (ver ``_inside``); todos si es None."""
+    nodes = list(G.nodes)
+    if zone is None:
+        return nodes
+    mask = _inside(zone, [G.nodes[n]["x"] for n in nodes], [G.nodes[n]["y"] for n in nodes])
+    return [n for n, keep in zip(nodes, mask) if keep]
 
 
 def _valid(df: pd.DataFrame) -> pd.DataFrame:
@@ -114,7 +171,7 @@ def isolation_index(
     baseline: str = "length",
     reach_fn=None,
     primary: str = "round_trip",
-    bbox=None,
+    zone=None,
     min_reach: int = MIN_REACH,
 ) -> pd.DataFrame:
     """Índice de aislamiento por origen: ``1 - alcanzados_con_esfuerzo / alcanzados_con_distancia``.
@@ -124,7 +181,7 @@ def isolation_index(
     y es la que usan los resúmenes y la figura. ``valid`` indica si el origen alcanza al menos
     ``min_reach`` nodos con el presupuesto de distancia (en el sentido ``primary``).
 
-    ``bbox`` = (lon_min, lat_min, lon_max, lat_max) limita los orígenes a una zona; los caminos
+    ``zone`` limita los orígenes a una zona (ver ``_inside`` y ``load_zone``); los caminos
     pueden salir de ella. Con la misma ``seed`` y el mismo grafo, los orígenes son los mismos
     para cualquier ``radius``.
 
@@ -137,9 +194,9 @@ def isolation_index(
     reach_fn = reach_fn or _nx_reach
     rev = G.reverse(copy=False)
     rng = random.Random(seed)
-    nodes = _nodes_in(G, bbox)
+    nodes = _nodes_in(G, zone)
     if not nodes:
-        raise ValueError(f"No hay nodos dentro de la zona {bbox}.")
+        raise ValueError("No hay nodos dentro de la zona indicada.")
     origins = rng.sample(nodes, min(n_origins, len(nodes)))
     rows = []
     for n in origins:
@@ -177,17 +234,19 @@ def summarize_by_cell(df: pd.DataFrame, cell: float = 0.01, min_nodes: int = 3) 
     return g[g["n"] >= min_nodes].sort_values("isolation", ascending=False).reset_index(drop=True)
 
 
-def summarize_by_elevation(df: pd.DataFrame, bands=ELEVATION_BANDS) -> pd.DataFrame:
-    """Aislamiento de los orígenes válidos por bandas de altitud (tabla para la memoria).
-
-    ``bands`` son los límites inferiores; la última banda no tiene techo. Las elevaciones por
-    debajo del primer límite (p. ej. negativas por ruido del MDT) van a la primera banda.
-    """
-    d = _valid(df).copy()
+def _elevation_band(elevation: pd.Series, bands=ELEVATION_BANDS) -> pd.Series:
+    """Banda de altitud de cada valor. ``bands`` son los límites inferiores; la última banda
+    no tiene techo y lo que quede por debajo del primero (ruido del MDT) va a la primera."""
     edges = [-math.inf, *bands[1:], math.inf]
     labels = [f"{int(lo)}-{int(hi)} m" for lo, hi in zip(bands[:-1], bands[1:])]
     labels.append(f">= {int(bands[-1])} m")
-    d["banda"] = pd.cut(d["elevation"], edges, labels=labels, right=False)
+    return pd.cut(elevation, edges, labels=labels, right=False)
+
+
+def summarize_by_elevation(df: pd.DataFrame, bands=ELEVATION_BANDS) -> pd.DataFrame:
+    """Aislamiento de los orígenes válidos por bandas de altitud (tabla para la memoria)."""
+    d = _valid(df).copy()
+    d["banda"] = _elevation_band(d["elevation"], bands)
     out = (
         d.groupby("banda", observed=False)["isolation"]
         .agg(n="size", media="mean", mediana="median", p75=lambda s: s.quantile(0.75))
@@ -196,10 +255,29 @@ def summarize_by_elevation(df: pd.DataFrame, bands=ELEVATION_BANDS) -> pd.DataFr
     return out
 
 
+def summarize_excluded(df: pd.DataFrame, bands=ELEVATION_BANDS) -> pd.DataFrame:
+    """Cuántos orígenes deja fuera el filtro ``valid`` en cada banda de altitud.
+
+    Los orígenes con pocos nodos alcanzables (finales de carreteras rurales) son a la vez
+    los más aislados: hay que decir en la memoria cuántos se excluyen y dónde.
+    """
+    d = df.copy()
+    d["banda"] = _elevation_band(d["elevation"], bands)
+    d["excluido"] = ~d["valid"] if "valid" in d else False
+    out = (
+        d.groupby("banda", observed=False)["excluido"]
+        .agg(origenes="size", excluidos="sum")
+        .reset_index()
+    )
+    out["excluidos"] = out["excluidos"].astype(int)
+    out["pct_excluidos"] = 100.0 * out["excluidos"] / out["origenes"].where(out["origenes"] > 0)
+    return out
+
+
 def radius_sensitivity(G, radii=(500.0, 1000.0, 1500.0, 3000.0), **kwargs) -> pd.DataFrame:
     """Repite ``isolation_index`` con varios radios (mismos orígenes) y resume cada uno.
 
-    ``kwargs`` se pasan a ``isolation_index`` (``n_origins``, ``bbox``, ``seed``...).
+    ``kwargs`` se pasan a ``isolation_index`` (``n_origins``, ``zone``, ``seed``...).
     Devuelve una fila por radio con el nº de orígenes válidos y la media, mediana y p75.
     """
     rows = []
@@ -256,10 +334,10 @@ def _haversine_m(x1, y1, x2, y2):
     return float(out) if np.ndim(out) == 0 else out
 
 
-def sample_pairs(G, n_pairs, seed=SEED, min_dist=500.0, max_dist=None, bbox=None) -> list:
+def sample_pairs(G, n_pairs, seed=SEED, min_dist=500.0, max_dist=None, zone=None) -> list:
     """Pares (origen, destino) con distancia en línea recta entre ``min_dist`` y ``max_dist``.
 
-    El origen sale de ``bbox`` (o de todo el grafo); el destino, de cualquier nodo a la
+    El origen sale de ``zone`` (o de todo el grafo); el destino, de cualquier nodo a la
     distancia pedida. Sin ``max_dist`` los pares pueden estar a decenas de km, lo que no tiene
     sentido a pie.
     """
@@ -267,7 +345,7 @@ def sample_pairs(G, n_pairs, seed=SEED, min_dist=500.0, max_dist=None, bbox=None
     nodes = list(G.nodes)
     xs = np.array([G.nodes[n]["x"] for n in nodes], dtype=float)
     ys = np.array([G.nodes[n]["y"] for n in nodes], dtype=float)
-    sources = _nodes_in(G, bbox)
+    sources = _nodes_in(G, zone)
     hi = math.inf if max_dist is None else max_dist
     pairs = []
     for _ in range(n_pairs * 20):
@@ -301,11 +379,11 @@ def route_comparison(
     effort: str = "effort",
     route_fn=None,
     pairs=None,
-    bbox=None,
+    zone=None,
 ) -> pd.DataFrame:
     """Compara, por par origen-destino, la ruta más corta con la de menor esfuerzo.
 
-    Los pares se sortean con ``sample_pairs`` (``min_dist``, ``max_dist``, ``bbox``), salvo
+    Los pares se sortean con ``sample_pairs`` (``min_dist``, ``max_dist``, ``zone``), salvo
     que se pasen en ``pairs``. Los pares sin camino se descartan, así que puede haber menos
     filas que ``n_pairs``.
 
@@ -314,7 +392,7 @@ def route_comparison(
     """
     route_fn = route_fn or _nx_route
     if pairs is None:
-        pairs = sample_pairs(G, n_pairs, seed, min_dist, max_dist, bbox)
+        pairs = sample_pairs(G, n_pairs, seed, min_dist, max_dist, zone)
     rows = []
     for s, t in pairs:
         straight = _haversine_m(G.nodes[s]["x"], G.nodes[s]["y"],
@@ -375,7 +453,7 @@ def main() -> None:
 
     G = prepare_graph(a.mode)
     RESULTS_DIR.mkdir(exist_ok=True)
-    bbox = ZONES[a.zone]
+    zone = load_zone(a.zone)
     tag = f"{a.mode}_{a.zone}"
     max_dist = a.max_dist if a.max_dist is not None else MAX_DIST[a.mode]
 
@@ -386,7 +464,7 @@ def main() -> None:
         def route_fn(G_, s, t, w):
             return dijkstra(G_, s, t, w).path or None
 
-    iso = isolation_index(G, a.radius, a.origins, primary=a.primary, bbox=bbox,
+    iso = isolation_index(G, a.radius, a.origins, primary=a.primary, zone=zone,
                           min_reach=a.min_reach)
     iso.to_csv(RESULTS_DIR / f"isolation_{tag}.csv", index=False)
     summarize_by_cell(iso).to_csv(RESULTS_DIR / f"isolation_cells_{tag}.csv", index=False)
@@ -396,19 +474,23 @@ def main() -> None:
                    title=f"Aislamiento por pendiente ({a.mode}, {a.zone}, R = {a.radius:g} m)")
     print(f"Orígenes: {len(iso)}  válidos: {int(iso['valid'].sum())} "
           f"(>= {a.min_reach} nodos alcanzables)")
+    excluded = summarize_excluded(iso)
+    excluded.to_csv(RESULTS_DIR / f"isolation_excluded_{tag}.csv", index=False)
+    print("\nOrígenes excluidos por pocos nodos alcanzables, por altitud:")
+    print(excluded.round(1).to_string(index=False))
     print(_valid(iso)[[f"isolation_{k}" for k in DIRECTIONS]].describe().round(3))
     print("\nPor bandas de altitud:")
     print(by_elev.round(3).to_string(index=False))
 
     if a.radii:
         sens = radius_sensitivity(G, a.radii, n_origins=a.origins, primary=a.primary,
-                                  bbox=bbox, min_reach=a.min_reach)
+                                  zone=zone, min_reach=a.min_reach)
         sens.to_csv(RESULTS_DIR / f"isolation_radius_{tag}.csv", index=False)
         print("\nSensibilidad al radio:")
         print(sens.round(3).to_string(index=False))
 
     cmp_ = route_comparison(G, a.pairs, min_dist=500.0, max_dist=max_dist,
-                            route_fn=route_fn, bbox=bbox)
+                            route_fn=route_fn, zone=zone)
     cmp_.to_csv(RESULTS_DIR / f"route_comparison_{tag}.csv", index=False)
     if cmp_.empty:
         print("\nRutas: ningún par con camino; revisad --max-dist y la zona.")

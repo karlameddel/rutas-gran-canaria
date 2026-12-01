@@ -11,15 +11,26 @@ Los datos no se suben al repositorio (`data/` está fuera de git): aquí está c
 | Fuente | OpenStreetMap, obtenida con OSMnx (`graph_from_place("Gran Canaria, Spain")`) a través de la Overpass API |
 | Licencia | ODbL. Atribución: © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) |
 | Redes usadas | `drive`, `walk`, `bike` |
-| Fecha de descarga | 30/11/2026 (`walk` 19:48, `bike` 19:58; `drive`: `[RELLENAR]`) |
+| Fecha de descarga | 30/11/2026 (`drive` 11:54, `walk` 19:48, `bike` 19:58) |
 | Versión de OSMnx | 2.2.0 |
-| Tamaño del grafo | `walk`: 72.010 nodos / 192.424 aristas; `bike`: 60.303 nodos / 134.056 aristas; `drive`: `[RELLENAR]` |
+| Tamaño del grafo | `drive`: 23.249 nodos / 46.762 aristas; `walk`: 72.010 nodos / 192.424 aristas; `bike`: 60.303 nodos / 134.056 aristas |
 
 Cómo obtenerla: `load_graph(network_type)` (en `src/data/graph_loader.py`) la descarga la primera vez y la guarda en `data/gran_canaria_{red}.graphml`.
 
 Nota: el servidor público de Overpass (`overpass-api.de`) puede rechazar la consulta de la isla entera cuando está saturado (error 502). En ese caso hay que reintentar más tarde o copiar los `.graphml` de otra integrante del grupo.
 
 Prueba preliminar (30/11/2026): centro de Las Palmas de Gran Canaria, 1,5 km alrededor de (28.1235, −15.4363), red `walk`: 2.531 nodos y 7.354 aristas.
+
+### Zona de estudio: municipio de Las Palmas de Gran Canaria
+
+| Campo | Valor |
+|---|---|
+| Fuente | Límite administrativo de OpenStreetMap, con `ox.geocode_to_gdf("Las Palmas de Gran Canaria, Spain")` (vía Nominatim) |
+| Licencia | ODbL (© OpenStreetMap contributors) |
+| Fichero local | `data/zona_laspalmas.geojson` (se crea la primera vez que se usa `--zone laspalmas`; después siempre se lee de ahí) |
+| Fecha de descarga | `[RELLENAR]` |
+
+Se usa el polígono del municipio y no un rectángulo: el rectángulo aproximado que usamos al principio dejaba fuera el 25 % de los nodos del municipio en la red `walk` (3.708 de 14.779), sobre todo Tamaraceite (oeste) y Marzagán (sur), que son las zonas altas.
 
 ## 2. Elevación (modelo digital de elevación)
 
