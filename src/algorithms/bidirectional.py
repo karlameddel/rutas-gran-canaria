@@ -32,7 +32,7 @@ def bidirectional(G, source, target, weight="length"):
     if source not in G or target not in G:
         raise nx.NodeNotFound("Source or target is not in the graph")
     if source == target:
-        return RouteResult([source], 0.0, 0)
+        return RouteResult([source], 0.0, 1)   # como Dijkstra: se "expande" el origen
 
     serial = count()
     # Índice 0: búsqueda hacia delante (desde source). Índice 1: hacia atrás (desde target).
