@@ -381,6 +381,107 @@ def test_route_comparison_never_negative_extra_effort():
     assert (df["extra_effort_pct"] >= -1e-9).all()
 
 
+def test_isolation_marks_origins_with_few_reachable_nodes_as_invalid():
+    G = prepare(make_grid(6, 3, slope=0.05))
+    df = analysis.isolation_index(G, radius=150, n_origins=len(G), min_reach=10)
+    assert not df["valid"].any()          # con 150 m solo se llega a 1-2 vecinos
+    df = analysis.isolation_index(G, radius=150, n_origins=len(G), min_reach=1)
+    assert df["valid"].all()
+
+
+def test_summaries_ignore_invalid_origins():
+    df = pd.DataFrame({
+        "x": [-15.51] * 4, "y": [28.0] * 4, "elevation": [10.0, 20.0, 30.0, 40.0],
+        "isolation": [0.1, 0.1, 0.1, 0.9], "valid": [True, True, True, False],
+    })
+    cells = analysis.summarize_by_cell(df, cell=0.05, min_nodes=3)
+    assert cells.iloc[0]["n"] == 3 and cells.iloc[0]["isolation"] == pytest.approx(0.1)
+    bands = analysis.summarize_by_elevation(df)
+    assert bands["n"].sum() == 3
+
+
+def test_isolation_zone_restricts_origins():
+    G = prepare(make_grid(10, 4, slope=0.05))
+    xs = sorted({d["x"] for _, d in G.nodes(data=True)})
+    box = (xs[0] - 1e-6, 0.0, xs[2] + 1e-6, 90.0)   # solo las tres primeras columnas
+    df = analysis.isolation_index(G, radius=300, n_origins=100, zone=box)
+    assert len(df) == 12
+    assert (df["x"] <= xs[2] + 1e-6).all()
+    # Una función (xs, ys) -> máscara también vale como zona
+    df2 = analysis.isolation_index(G, radius=300, n_origins=100,
+                                   zone=lambda x, y: x <= xs[2] + 1e-6)
+    assert sorted(df2["node"]) == sorted(df["node"])
+    with pytest.raises(ValueError):
+        analysis.isolation_index(G, zone=(0.0, 0.0, 1.0, 1.0))
+
+
+def test_zone_accepts_a_shapely_polygon():
+    shapely_geometry = pytest.importorskip("shapely.geometry")
+    # Triángulo: (0,0), (2,0), (0,2)
+    tri = shapely_geometry.Polygon([(0, 0), (2, 0), (0, 2)])
+    mask = analysis._inside(tri, [0.5, 1.5, 1.5], [0.5, 0.2, 1.5])
+    assert list(mask) == [True, True, False]
+
+
+def test_load_zone_rejects_unknown_names_and_passes_tuples_through(monkeypatch):
+    with pytest.raises(ValueError):
+        analysis.load_zone("marte")
+    monkeypatch.setitem(analysis.ZONES, "caja", (0.0, 0.0, 1.0, 1.0))
+    assert analysis.load_zone("caja") == (0.0, 0.0, 1.0, 1.0)
+    assert analysis.load_zone("isla") is None
+
+
+def test_summarize_excluded_counts_invalid_origins_by_band():
+    df = pd.DataFrame({
+        "elevation": [10.0, 20.0, 100.0, 700.0, 800.0],
+        "valid": [True, False, True, False, False],
+    })
+    out = analysis.summarize_excluded(df).set_index("banda")
+    assert out.loc["0-50 m", "origenes"] == 2 and out.loc["0-50 m", "excluidos"] == 1
+    assert out.loc["500-1000 m", "excluidos"] == 2
+    assert out.loc["500-1000 m", "pct_excluidos"] == pytest.approx(100.0)
+    assert out["excluidos"].sum() == 3
+
+
+def test_summarize_by_elevation_bands():
+    df = pd.DataFrame({
+        "x": [0.0] * 5, "y": [0.0] * 5,
+        "elevation": [-2.0, 10.0, 100.0, 600.0, 1500.0],
+        "isolation": [0.0, 0.2, 0.3, 0.4, 0.5],
+    })
+    out = analysis.summarize_by_elevation(df)
+    assert list(out["banda"].astype(str)) == ["0-50 m", "50-200 m", "200-500 m", "500-1000 m", ">= 1000 m"]
+    assert list(out["n"]) == [2, 1, 0, 1, 1]
+    assert out.iloc[0]["media"] == pytest.approx(0.1)
+
+
+def test_radius_sensitivity_uses_the_same_origins():
+    G = prepare(make_grid(20, 4, slope=0.08))
+    out = analysis.radius_sensitivity(G, radii=(300, 450, 900), n_origins=30, min_reach=1)
+    assert list(out["radius"]) == [300, 450, 900]
+    assert (out["origenes"] == 30).all()
+    a = analysis.isolation_index(G, radius=300, n_origins=30)
+    b = analysis.isolation_index(G, radius=900, n_origins=30)
+    assert list(a["node"]) == list(b["node"])
+
+
+def test_sample_pairs_respects_distances():
+    G = prepare(make_grid(15, 10, slope=0.02))
+    pairs = analysis.sample_pairs(G, 40, min_dist=200.0, max_dist=500.0)
+    assert len(pairs) == 40
+    for s, t in pairs:
+        d = analysis._haversine_m(G.nodes[s]["x"], G.nodes[s]["y"], G.nodes[t]["x"], G.nodes[t]["y"])
+        assert 200.0 <= d <= 500.0
+
+
+def test_route_comparison_with_max_dist_and_same_route_flag():
+    G = prepare(make_grid(10, 6, slope=0.06))
+    df = analysis.route_comparison(G, n_pairs=15, min_dist=100.0, max_dist=400.0)
+    assert len(df) > 0
+    assert (df["straight_m"] <= 400.0).all()
+    assert df["same_route"].dtype == bool
+
+
 def test_summarize_by_cell_orders_by_isolation():
     df = pd.DataFrame({
         "x": [-15.51, -15.52, -15.53, -15.41, -15.42, -15.43],  # dos celdas de 0,05 grados

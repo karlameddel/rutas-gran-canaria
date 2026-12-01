@@ -11,14 +11,26 @@ Los datos no se suben al repositorio (`data/` está fuera de git): aquí está c
 | Fuente | OpenStreetMap, obtenida con OSMnx (`graph_from_place("Gran Canaria, Spain")`) a través de la Overpass API |
 | Licencia | ODbL. Atribución: © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) |
 | Redes usadas | `drive`, `walk`, `bike` |
-| Fecha de descarga | `[RELLENAR]` (OSM cambia a diario: guardad la fecha para reproducir resultados) |
-| Tamaño del grafo | `[RELLENAR]` nodos / aristas por red |
+| Fecha de descarga | 30/11/2026 (`drive` 11:54, `walk` 19:48, `bike` 19:58) |
+| Versión de OSMnx | 2.2.0 |
+| Tamaño del grafo | `drive`: 23.249 nodos / 46.762 aristas; `walk`: 72.010 nodos / 192.424 aristas; `bike`: 60.303 nodos / 134.056 aristas |
 
 Cómo obtenerla: `load_graph(network_type)` (en `src/data/graph_loader.py`) la descarga la primera vez y la guarda en `data/gran_canaria_{red}.graphml`.
 
 Nota: el servidor público de Overpass (`overpass-api.de`) puede rechazar la consulta de la isla entera cuando está saturado (error 502). En ese caso hay que reintentar más tarde o copiar los `.graphml` de otra integrante del grupo.
 
 Prueba preliminar (30/11/2026): centro de Las Palmas de Gran Canaria, 1,5 km alrededor de (28.1235, −15.4363), red `walk`: 2.531 nodos y 7.354 aristas.
+
+### Zona de estudio: municipio de Las Palmas de Gran Canaria
+
+| Campo | Valor |
+|---|---|
+| Fuente | Límite administrativo de OpenStreetMap, con `ox.geocode_to_gdf("Las Palmas de Gran Canaria, Spain")` (vía Nominatim) |
+| Licencia | ODbL (© OpenStreetMap contributors) |
+| Fichero local | `data/zona_laspalmas.geojson` (se crea la primera vez que se usa `--zone laspalmas`; después siempre se lee de ahí) |
+| Fecha de descarga | `[RELLENAR]` |
+
+Se usa el polígono del municipio y no un rectángulo: el rectángulo aproximado que usamos al principio dejaba fuera el 25 % de los nodos del municipio en la red `walk` (3.708 de 14.779), sobre todo Tamaraceite (oeste) y Marzagán (sur), que son las zonas altas.
 
 ## 2. Elevación (modelo digital de elevación)
 
@@ -73,13 +85,24 @@ foreach ($t in "N27_00_W016_00","N28_00_W016_00") {
 3. Suavizado: cada nodo se promedia con sus vecinos a 30 m o menos (una iteración). La elevación sin suavizar se guarda en `elevation_raw`.
 4. Pendiente de cada arista dirigida a partir de los dos extremos, recortada a ±30 %.
 
-Efecto del suavizado en la prueba preliminar (7.354 aristas):
+Efecto del suavizado sobre la isla entera (salida de `python -m src.data.weights`):
 
 | | Sin suavizar | Suavizado local (30 m) | Todos los vecinos |
 |---|---|---|---|
-| Aristas con pendiente > 10 % | 25,1 % | 19,9 % | 19,7 % |
-| Aristas en el tope del 30 % | 4,9 % | 1,7 % | 4,1 % |
-| Pendientes con signo invertido | — | 7,7 % | 23,1 % |
+| **A pie** (192.424 aristas) | | | |
+| Mediana de \|pendiente\| | 4,25 % | 3,86 % | 3,96 % |
+| Percentil 90 | 17,8 % | 15,2 % | 21,5 % |
+| Aristas con pendiente > 10 % | 24,6 % | 20,6 % | 23,8 % |
+| Aristas en el tope del 30 % | 3,5 % | 1,8 % | 6,7 % |
+| Pendientes con signo invertido | — | 4,9 % | 18,8 % |
+| **En bici** (134.056 aristas) | | | |
+| Mediana de \|pendiente\| | 4,75 % | 4,17 % | 4,09 % |
+| Percentil 90 | 17,3 % | 15,3 % | 22,5 % |
+| Aristas con pendiente > 10 % | 25,6 % | 21,9 % | 24,4 % |
+| Aristas en el tope del 30 % | 2,7 % | 1,3 % | 7,2 % |
+| Pendientes con signo invertido | — | 3,3 % | 18,3 % |
+
+Promediar con todos los vecinos no solo invierte muchas más pendientes: además aumenta las pendientes extremas (más aristas en el tope). El suavizado local las reduce.
 
 ### Alternativa no usada: MDT05 (CNIG/IGN)
 
