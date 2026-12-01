@@ -14,8 +14,15 @@ Dos análisis sobre un grafo ya preparado con ``src.data.weights.prepare_graph``
      * ``round_trip``: ida y vuelta con un presupuesto TOTAL de R (nodos v con
                        coste(origen->v) + coste(v->origen) <= R). Es el valor por defecto de la
                        columna ``isolation``.
-2. ``route_comparison``: en pares aleatorios, cuánto esfuerzo extra cuesta la ruta más corta
+   Un origen solo es ``valid`` si alcanza al menos ``min_reach`` nodos con el presupuesto de
+   distancia: en puntos aislados (final de una carretera rural) el cociente sale de muy pocos
+   nodos y es más ruido que señal. Los resúmenes solo usan los orígenes válidos.
+2. ``route_comparison``: en pares origen-destino a distancia de peatón/ciclista (entre
+   ``min_dist`` y ``max_dist`` en línea recta), cuánto esfuerzo extra cuesta la ruta más corta
    frente a la de menor esfuerzo, y cuánta distancia extra tiene la ruta de menor esfuerzo.
+
+Resúmenes para la memoria: por celdas (``summarize_by_cell``), por bandas de altitud
+(``summarize_by_elevation``) y sensibilidad al radio (``radius_sensitivity``).
 
 Por defecto usa NetworkX para los caminos mínimos. Para usar vuestros algoritmos, pasad
 ``reach_fn`` / ``route_fn`` (ver las firmas más abajo).
@@ -23,6 +30,7 @@ Por defecto usa NetworkX para los caminos mínimos. Para usar vuestros algoritmo
 Uso (desde la raíz del repo, con el grafo ya preparado):
 
     python -m src.experiments.analysis --mode walk
+    python -m src.experiments.analysis --mode walk --zone laspalmas --radii 500 1000 1500 3000
 """
 from __future__ import annotations
 
@@ -31,6 +39,7 @@ import random
 from pathlib import Path
 
 import networkx as nx
+import numpy as np
 import pandas as pd
 
 try:  # SEED vive en src/config.py desde la PR de María; hasta entonces, valor por defecto
@@ -40,8 +49,19 @@ except ImportError:
 
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "results"
 
+# Zonas de estudio: (lon_min, lat_min, lon_max, lat_max).
+# Las Palmas: rectángulo APROXIMADO alrededor de la ciudad; ajustadlo mirando un mapa y
+# documentad en la memoria el que uséis.
+ZONES = {
+    "isla": None,
+    "laspalmas": (-15.47, 28.05, -15.40, 28.18),
+}
+MIN_REACH = 20                              # nodos mínimos alcanzables para que un origen cuente
+MAX_DIST = {"walk": 3000.0, "bike": 8000.0}  # m en línea recta, pares de route_comparison
+ELEVATION_BANDS = (0.0, 50.0, 200.0, 500.0, 1000.0)  # límites inferiores de cada banda (m)
 
-# --- Caminos mínimos por defecto (NetworkX) -----------------------------------------------
+
+# --- Utilidades ---------------------------------------------------------------------------
 
 def _nx_reach(G, source, radius, weight) -> dict:
     """Nodos alcanzables con coste <= radius: {nodo: coste}. Firma de ``reach_fn``."""
@@ -54,6 +74,18 @@ def _nx_route(G, source, target, weight):
         return nx.shortest_path(G, source, target, weight=weight)
     except nx.NetworkXNoPath:
         return None
+
+
+def _nodes_in(G, bbox) -> list:
+    """Nodos dentro de ``bbox`` = (lon_min, lat_min, lon_max, lat_max); todos si es None."""
+    if bbox is None:
+        return list(G.nodes)
+    x0, y0, x1, y1 = bbox
+    return [n for n, d in G.nodes(data=True) if x0 <= d["x"] <= x1 and y0 <= d["y"] <= y1]
+
+
+def _valid(df: pd.DataFrame) -> pd.DataFrame:
+    return df[df["valid"]] if "valid" in df else df
 
 
 # --- 1. Índice de aislamiento -------------------------------------------------------------
@@ -76,18 +108,25 @@ def _reach_sizes(G, rev, n, radius, weight, reach_fn) -> dict:
 def isolation_index(
     G,
     radius: float = 1500.0,
-    n_origins: int = 300,
+    n_origins: int = 1000,
     seed: int = SEED,
     weight: str = "effort",
     baseline: str = "length",
     reach_fn=None,
     primary: str = "round_trip",
+    bbox=None,
+    min_reach: int = MIN_REACH,
 ) -> pd.DataFrame:
     """Índice de aislamiento por origen: ``1 - alcanzados_con_esfuerzo / alcanzados_con_distancia``.
 
     Columnas ``isolation_out``, ``isolation_in`` e ``isolation_round_trip`` (ver el docstring
     del módulo); ``isolation`` es una copia de la de ``primary`` (por defecto ``round_trip``)
-    y es la que usan ``summarize_by_cell`` y ``plot_isolation``.
+    y es la que usan los resúmenes y la figura. ``valid`` indica si el origen alcanza al menos
+    ``min_reach`` nodos con el presupuesto de distancia (en el sentido ``primary``).
+
+    ``bbox`` = (lon_min, lat_min, lon_max, lat_max) limita los orígenes a una zona; los caminos
+    pueden salir de ella. Con la misma ``seed`` y el mismo grafo, los orígenes son los mismos
+    para cualquier ``radius``.
 
     ``reach_fn(G, source, radius, weight) -> dict`` con los nodos alcanzables y su coste
     (clave = nodo). Se llama también con el grafo invertido (``G.reverse``) para el sentido
@@ -98,7 +137,9 @@ def isolation_index(
     reach_fn = reach_fn or _nx_reach
     rev = G.reverse(copy=False)
     rng = random.Random(seed)
-    nodes = list(G.nodes)
+    nodes = _nodes_in(G, bbox)
+    if not nodes:
+        raise ValueError(f"No hay nodos dentro de la zona {bbox}.")
     origins = rng.sample(nodes, min(n_origins, len(nodes)))
     rows = []
     for n in origins:
@@ -116,13 +157,15 @@ def isolation_index(
             row[f"reach_effort_{k}"] = by_effort[k]
             row[f"isolation_{k}"] = 1.0 - by_effort[k] / by_length[k] if by_length[k] else 0.0
         row["isolation"] = row[f"isolation_{primary}"]
+        row["valid"] = by_length[primary] >= min_reach
         rows.append(row)
     return pd.DataFrame(rows)
 
 
 def summarize_by_cell(df: pd.DataFrame, cell: float = 0.01, min_nodes: int = 3) -> pd.DataFrame:
-    """Agrupa los orígenes en celdas de ``cell`` grados (~1 km) y ordena por aislamiento medio."""
-    d = df.copy()
+    """Agrupa los orígenes válidos en celdas de ``cell`` grados (~1 km) y ordena por
+    aislamiento medio. ``cx``, ``cy`` son la esquina inferior izquierda de la celda."""
+    d = _valid(df).copy()
     d["cx"] = (d["x"] // cell) * cell
     d["cy"] = (d["y"] // cell) * cell
     g = (
@@ -134,16 +177,63 @@ def summarize_by_cell(df: pd.DataFrame, cell: float = 0.01, min_nodes: int = 3) 
     return g[g["n"] >= min_nodes].sort_values("isolation", ascending=False).reset_index(drop=True)
 
 
+def summarize_by_elevation(df: pd.DataFrame, bands=ELEVATION_BANDS) -> pd.DataFrame:
+    """Aislamiento de los orígenes válidos por bandas de altitud (tabla para la memoria).
+
+    ``bands`` son los límites inferiores; la última banda no tiene techo. Las elevaciones por
+    debajo del primer límite (p. ej. negativas por ruido del MDT) van a la primera banda.
+    """
+    d = _valid(df).copy()
+    edges = [-math.inf, *bands[1:], math.inf]
+    labels = [f"{int(lo)}-{int(hi)} m" for lo, hi in zip(bands[:-1], bands[1:])]
+    labels.append(f">= {int(bands[-1])} m")
+    d["banda"] = pd.cut(d["elevation"], edges, labels=labels, right=False)
+    out = (
+        d.groupby("banda", observed=False)["isolation"]
+        .agg(n="size", media="mean", mediana="median", p75=lambda s: s.quantile(0.75))
+        .reset_index()
+    )
+    return out
+
+
+def radius_sensitivity(G, radii=(500.0, 1000.0, 1500.0, 3000.0), **kwargs) -> pd.DataFrame:
+    """Repite ``isolation_index`` con varios radios (mismos orígenes) y resume cada uno.
+
+    ``kwargs`` se pasan a ``isolation_index`` (``n_origins``, ``bbox``, ``seed``...).
+    Devuelve una fila por radio con el nº de orígenes válidos y la media, mediana y p75.
+    """
+    rows = []
+    for r in radii:
+        df = isolation_index(G, radius=r, **kwargs)
+        v = _valid(df)["isolation"]
+        rows.append({
+            "radius": r,
+            "origenes": len(df),
+            "validos": int(len(v)),
+            "media": float(v.mean()) if len(v) else float("nan"),
+            "mediana": float(v.median()) if len(v) else float("nan"),
+            "p75": float(v.quantile(0.75)) if len(v) else float("nan"),
+        })
+    return pd.DataFrame(rows)
+
+
 def plot_isolation(df: pd.DataFrame, path, title: str = "Índice de aislamiento por pendiente"):
-    """Dispersión de orígenes coloreados por índice de aislamiento (figura rápida de control)."""
+    """Orígenes coloreados por índice de aislamiento; los no válidos, en gris."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(8, 7))
-    sc = ax.scatter(df["x"], df["y"], c=df["isolation"], s=8, cmap="viridis")
+    if "valid" in df:
+        bad = df[~df["valid"]]
+        ax.scatter(bad["x"], bad["y"], s=6, c="lightgrey", marker="x",
+                   label=f"pocos nodos alcanzables ({len(bad)})")
+    good = _valid(df)
+    sc = ax.scatter(good["x"], good["y"], c=good["isolation"], s=8, cmap="viridis")
     fig.colorbar(sc, ax=ax, label="aislamiento (0 = sin efecto de la pendiente)")
+    if "valid" in df and (~df["valid"]).any():
+        ax.legend(loc="lower left", fontsize=8)
     ax.set_xlabel("longitud")
     ax.set_ylabel("latitud")
     ax.set_title(title)
@@ -155,13 +245,40 @@ def plot_isolation(df: pd.DataFrame, path, title: str = "Índice de aislamiento 
 
 # --- 2. Ruta más corta frente a ruta de menor esfuerzo ------------------------------------
 
-def _haversine_m(x1, y1, x2, y2) -> float:
+def _haversine_m(x1, y1, x2, y2):
+    """Distancia en metros; ``x2``/``y2`` pueden ser arrays (numpy)."""
     r = 6371000.0
-    p1, p2 = math.radians(y1), math.radians(y2)
+    p1, p2 = np.radians(y1), np.radians(y2)
     dphi = p2 - p1
-    dl = math.radians(x2 - x1)
-    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(a))
+    dl = np.radians(np.asarray(x2) - x1)
+    a = np.sin(dphi / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2
+    out = 2 * r * np.arcsin(np.sqrt(a))
+    return float(out) if np.ndim(out) == 0 else out
+
+
+def sample_pairs(G, n_pairs, seed=SEED, min_dist=500.0, max_dist=None, bbox=None) -> list:
+    """Pares (origen, destino) con distancia en línea recta entre ``min_dist`` y ``max_dist``.
+
+    El origen sale de ``bbox`` (o de todo el grafo); el destino, de cualquier nodo a la
+    distancia pedida. Sin ``max_dist`` los pares pueden estar a decenas de km, lo que no tiene
+    sentido a pie.
+    """
+    rng = random.Random(seed)
+    nodes = list(G.nodes)
+    xs = np.array([G.nodes[n]["x"] for n in nodes], dtype=float)
+    ys = np.array([G.nodes[n]["y"] for n in nodes], dtype=float)
+    sources = _nodes_in(G, bbox)
+    hi = math.inf if max_dist is None else max_dist
+    pairs = []
+    for _ in range(n_pairs * 20):
+        if len(pairs) >= n_pairs:
+            break
+        s = rng.choice(sources)
+        d = _haversine_m(G.nodes[s]["x"], G.nodes[s]["y"], xs, ys)
+        idx = np.flatnonzero((d >= min_dist) & (d <= hi))
+        if idx.size:
+            pairs.append((s, nodes[int(idx[rng.randrange(idx.size)])]))
+    return pairs
 
 
 def _path_total(G, path, select: str, report: str) -> float:
@@ -179,40 +296,29 @@ def route_comparison(
     n_pairs: int = 200,
     seed: int = SEED,
     min_dist: float = 500.0,
+    max_dist: float | None = None,
     short: str = "length",
     effort: str = "effort",
     route_fn=None,
     pairs=None,
+    bbox=None,
 ) -> pd.DataFrame:
     """Compara, por par origen-destino, la ruta más corta con la de menor esfuerzo.
 
+    Los pares se sortean con ``sample_pairs`` (``min_dist``, ``max_dist``, ``bbox``), salvo
+    que se pasen en ``pairs``. Los pares sin camino se descartan, así que puede haber menos
+    filas que ``n_pairs``.
+
     ``route_fn(G, source, target, weight) -> lista de nodos | None``. Con un RouteResult de
     vuestros algoritmos: ``lambda G, s, t, w: dijkstra(G, s, t, w).path or None``.
-    ``pairs``: lista opcional de (origen, destino) para fijar los pares (útil en tests).
     """
     route_fn = route_fn or _nx_route
-    rng = random.Random(seed)
-    nodes = list(G.nodes)
+    if pairs is None:
+        pairs = sample_pairs(G, n_pairs, seed, min_dist, max_dist, bbox)
     rows = []
-
-    def candidates():
-        if pairs is not None:
-            yield from pairs
-            return
-        for _ in range(n_pairs * 20):
-            yield rng.sample(nodes, 2)
-
-    for s, t in candidates():
-        if pairs is None:
-            if len(rows) >= n_pairs:
-                break
-            straight = _haversine_m(G.nodes[s]["x"], G.nodes[s]["y"],
-                                    G.nodes[t]["x"], G.nodes[t]["y"])
-            if straight < min_dist:
-                continue
-        else:
-            straight = _haversine_m(G.nodes[s]["x"], G.nodes[s]["y"],
-                                    G.nodes[t]["x"], G.nodes[t]["y"])
+    for s, t in pairs:
+        straight = _haversine_m(G.nodes[s]["x"], G.nodes[s]["y"],
+                                G.nodes[t]["x"], G.nodes[t]["y"])
         p_short = route_fn(G, s, t, short)
         p_eff = route_fn(G, s, t, effort)
         if not p_short or not p_eff:
@@ -225,6 +331,7 @@ def route_comparison(
             "source": s, "target": t, "straight_m": straight,
             "length_short": len_short, "effort_short": eff_short,
             "length_effort_route": len_eff, "effort_effort_route": eff_eff,
+            "same_route": list(p_short) == list(p_eff),
             "extra_effort_pct": 100.0 * (eff_short / eff_eff - 1.0) if eff_eff else 0.0,
             "extra_length_pct": 100.0 * (len_eff / len_short - 1.0) if len_short else 0.0,
         })
@@ -246,19 +353,31 @@ def main() -> None:
 
     p = argparse.ArgumentParser(description="Análisis de zonas aisladas por pendiente.")
     p.add_argument("--mode", choices=["walk", "bike"], default="walk")
+    p.add_argument("--zone", choices=list(ZONES), default="isla",
+                   help="zona de los orígenes (los caminos pueden salir de ella)")
     p.add_argument("--radius", type=float, default=1500.0, help="presupuesto en metros")
-    p.add_argument("--origins", type=int, default=300)
+    p.add_argument("--origins", type=int, default=1000)
+    p.add_argument("--min-reach", type=int, default=MIN_REACH,
+                   help="nodos mínimos alcanzables para que un origen cuente")
     p.add_argument("--pairs", type=int, default=200)
+    p.add_argument("--max-dist", type=float, default=None,
+                   help="distancia máxima en línea recta de los pares (m); "
+                        "por defecto 3000 a pie y 8000 en bici")
     p.add_argument("--primary", choices=DIRECTIONS, default="round_trip",
                    help="sentido que va a la columna 'isolation' (y a las figuras)")
     p.add_argument("--algo", choices=["networkx", "dijkstra"], default="networkx",
                    help="algoritmo de caminos mínimos para route_comparison")
+    p.add_argument("--radii", type=float, nargs="+", default=None,
+                   help="radios para el análisis de sensibilidad (p. ej. 500 1000 1500 3000)")
     a = p.parse_args()
 
     from src.data.weights import prepare_graph
 
     G = prepare_graph(a.mode)
     RESULTS_DIR.mkdir(exist_ok=True)
+    bbox = ZONES[a.zone]
+    tag = f"{a.mode}_{a.zone}"
+    max_dist = a.max_dist if a.max_dist is not None else MAX_DIST[a.mode]
 
     route_fn = None
     if a.algo == "dijkstra":
@@ -267,14 +386,35 @@ def main() -> None:
         def route_fn(G_, s, t, w):
             return dijkstra(G_, s, t, w).path or None
 
-    iso = isolation_index(G, a.radius, a.origins, primary=a.primary)
-    iso.to_csv(RESULTS_DIR / f"isolation_{a.mode}.csv", index=False)
-    summarize_by_cell(iso).to_csv(RESULTS_DIR / f"isolation_cells_{a.mode}.csv", index=False)
-    plot_isolation(iso, RESULTS_DIR / f"isolation_{a.mode}.png")
-    print(iso[[f"isolation_{k}" for k in DIRECTIONS]].describe().round(3))
+    iso = isolation_index(G, a.radius, a.origins, primary=a.primary, bbox=bbox,
+                          min_reach=a.min_reach)
+    iso.to_csv(RESULTS_DIR / f"isolation_{tag}.csv", index=False)
+    summarize_by_cell(iso).to_csv(RESULTS_DIR / f"isolation_cells_{tag}.csv", index=False)
+    by_elev = summarize_by_elevation(iso)
+    by_elev.to_csv(RESULTS_DIR / f"isolation_elevation_{tag}.csv", index=False)
+    plot_isolation(iso, RESULTS_DIR / f"isolation_{tag}.png",
+                   title=f"Aislamiento por pendiente ({a.mode}, {a.zone}, R = {a.radius:g} m)")
+    print(f"Orígenes: {len(iso)}  válidos: {int(iso['valid'].sum())} "
+          f"(>= {a.min_reach} nodos alcanzables)")
+    print(_valid(iso)[[f"isolation_{k}" for k in DIRECTIONS]].describe().round(3))
+    print("\nPor bandas de altitud:")
+    print(by_elev.round(3).to_string(index=False))
 
-    cmp_ = route_comparison(G, a.pairs, route_fn=route_fn)
-    cmp_.to_csv(RESULTS_DIR / f"route_comparison_{a.mode}.csv", index=False)
+    if a.radii:
+        sens = radius_sensitivity(G, a.radii, n_origins=a.origins, primary=a.primary,
+                                  bbox=bbox, min_reach=a.min_reach)
+        sens.to_csv(RESULTS_DIR / f"isolation_radius_{tag}.csv", index=False)
+        print("\nSensibilidad al radio:")
+        print(sens.round(3).to_string(index=False))
+
+    cmp_ = route_comparison(G, a.pairs, min_dist=500.0, max_dist=max_dist,
+                            route_fn=route_fn, bbox=bbox)
+    cmp_.to_csv(RESULTS_DIR / f"route_comparison_{tag}.csv", index=False)
+    if cmp_.empty:
+        print("\nRutas: ningún par con camino; revisad --max-dist y la zona.")
+        return
+    print(f"\nRutas: {len(cmp_)} pares entre 500 y {max_dist:g} m en línea recta "
+          f"({cmp_['same_route'].mean():.1%} con la misma ruta)")
     print(summarize_routes(cmp_).round(2))
 
 
