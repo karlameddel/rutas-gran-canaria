@@ -5,7 +5,7 @@ Alpha convention:
     alpha = 1: effort minimisation.
 
 Both objectives are expressed in metres or equivalent
-flat-terrain metres, following add_blended_weight.
+flat-terrain metres.
 
 Weighted-sum optimisation may miss unsupported efficient
 solutions. A finite alpha sweep may also miss supported
