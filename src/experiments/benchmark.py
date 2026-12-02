@@ -28,7 +28,13 @@ def run(
         raise ValueError("Graph needs two mutually reachable nodes")
     pairs = [tuple(rng.sample(nodes, 2)) for _ in range(n_queries)]
     methods = {}
-    for kind in ("zero", "haversine", "alt"):
+    for kind in (
+        "zero",
+        "haversine",
+        "alt_random",
+        "alt",
+        "alt_8",
+    ):
         start = perf_counter()
         h = build_heuristic(G, weight, kind)
         prep = perf_counter() - start

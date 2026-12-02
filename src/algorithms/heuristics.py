@@ -21,13 +21,23 @@ def haversine(a, b):
     return 2 * EARTH_RADIUS * math.asin(math.sqrt(min(1.0, max(0.0, q))))
 
 
-def build_alt_heuristic(G, weight="length", n_landmarks=4, seed=42):
+def build_alt_heuristic(
+    G,
+    weight="length",
+    n_landmarks=4,
+    seed=42,
+    selection="farthest",
+):
     """Precompute landmark distances for directed ALT routing."""
+
     if n_landmarks < 1:
         raise ValueError("At least one landmark is required")
 
     if len(G) == 0:
         raise ValueError("The graph is empty")
+
+    if selection not in ("random", "farthest"):
+        raise ValueError("Unknown landmark selection strategy")
 
     for _, _, data in G.edges(data=True):
         cost = float(data[weight])
@@ -43,24 +53,40 @@ def build_alt_heuristic(G, weight="length", n_landmarks=4, seed=42):
     )
 
     nodes = sorted(component, key=repr)
-
-    landmarks = rng.sample(
-        nodes,
-        min(n_landmarks, len(nodes)),
-    )
+    n_landmarks = min(n_landmarks, len(nodes))
 
     reversed_graph = G.reverse(copy=False)
-    tables = []
 
-    for landmark in landmarks:
-        # Distances from the landmark to other nodes.
+    tables = []
+    landmarks = []
+
+    nearest = {node: math.inf for node in nodes}
+
+    if selection == "random":
+        random_landmarks = rng.sample(nodes, n_landmarks)
+
+    for i in range(n_landmarks):
+
+        if selection == "random":
+            landmark = random_landmarks[i]
+
+        elif i == 0:
+            landmark = rng.choice(nodes)
+
+        else:
+            landmark = max(
+                (node for node in nodes if node not in landmarks),
+                key=lambda node: nearest[node],
+            )
+
+        landmarks.append(landmark)
+
         forward = nx.single_source_dijkstra_path_length(
             G,
             landmark,
             weight=weight,
         )
 
-        # Distances from other nodes to the landmark.
         backward = nx.single_source_dijkstra_path_length(
             reversed_graph,
             landmark,
@@ -69,6 +95,15 @@ def build_alt_heuristic(G, weight="length", n_landmarks=4, seed=42):
 
         tables.append((forward, backward))
 
+        if selection == "farthest":
+            for node in nodes:
+                separation = (forward[node] + backward[node]) / 2
+
+                nearest[node] = min(
+                    nearest[node],
+                    separation,
+                )
+
     def estimate(node, target):
         if node == target:
             return 0.0
@@ -76,6 +111,7 @@ def build_alt_heuristic(G, weight="length", n_landmarks=4, seed=42):
         lower_bound = 0.0
 
         for forward, backward in tables:
+
             if node in forward and target in forward:
                 lower_bound = max(
                     lower_bound,
@@ -88,7 +124,6 @@ def build_alt_heuristic(G, weight="length", n_landmarks=4, seed=42):
                     backward[node] - backward[target],
                 )
 
-        # Small numerical safety margin.
         return lower_bound * (1.0 - 1e-12)
 
     return estimate
@@ -105,9 +140,30 @@ def build_heuristic(G, weight="length", kind="haversine"):
         return lambda u, v: 0.0
 
     if kind == "alt":
-        return build_alt_heuristic(G, weight)
+        return build_alt_heuristic(
+            G,
+            weight,
+            n_landmarks=4,
+            selection="farthest",
+        )
 
-    if kind not in ("haversine", "chord"):
+    if kind == "alt_random":
+        return build_alt_heuristic(
+            G,
+            weight,
+            n_landmarks=4,
+            selection="random",
+        )
+
+    if kind == "alt_8":
+        return build_alt_heuristic(
+            G,
+            weight,
+            n_landmarks=8,
+            selection="farthest",
+        )
+
+    if kind != "haversine":
         raise ValueError(f"Unknown heuristic: {kind}")
 
     coords = {
@@ -120,6 +176,7 @@ def build_heuristic(G, weight="length", kind="haversine"):
     factor = math.inf
 
     for u, v, data in G.edges(data=True):
+
         cost = float(data[weight])
 
         if not math.isfinite(cost) or cost < 0:
@@ -136,11 +193,6 @@ def build_heuristic(G, weight="length", kind="haversine"):
         factor = 0.0
 
     def estimate(u, v):
-        distance = haversine(coords[u], coords[v])
-
-        if kind == "chord":
-            distance = 2 * EARTH_RADIUS * math.sin(distance / (2 * EARTH_RADIUS))
-
-        return factor * distance
+        return factor * haversine(coords[u], coords[v])
 
     return estimate

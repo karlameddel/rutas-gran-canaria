@@ -25,7 +25,16 @@ def graph():
     return G
 
 
-@pytest.mark.parametrize("kind", ["zero", "haversine", "chord", "alt"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "zero",
+        "haversine",
+        "alt_random",
+        "alt",
+        "alt_8",
+    ],
+)
 @pytest.mark.parametrize("weight", ["length", "travel_time", "effort"])
 def test_astar(graph, kind, weight):
     h = build_heuristic(graph, weight, kind)
@@ -62,10 +71,12 @@ def test_benchmark(graph, tmp_path):
     run(graph, path, n_queries=5, repeats=2)
     with path.open() as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 30
+    assert len(rows) == 50
     assert all(r["correct"] == "True" for r in rows)
     assert {r["algorithm"] for r in rows} == {
         "astar_zero",
         "astar_haversine",
+        "astar_alt_random",
         "astar_alt",
+        "astar_alt_8",
     }
