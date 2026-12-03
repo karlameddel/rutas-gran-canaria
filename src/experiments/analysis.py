@@ -31,6 +31,10 @@ Uso (desde la raíz del repo, con el grafo ya preparado):
 
     python -m src.experiments.analysis --mode walk
     python -m src.experiments.analysis --mode walk --zone laspalmas --radii 500 1000 1500 3000
+    python -m src.experiments.analysis --mode walk --seeds 42 43 44 --algo dijkstra
+
+Con varias semillas (``--seeds``) se repite todo con orígenes y pares distintos y se resume la
+variación entre semillas (media, desviación típica, mínimo y máximo).
 """
 from __future__ import annotations
 
@@ -42,10 +46,7 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
-try:  # SEED vive en src/config.py desde la PR de María; hasta entonces, valor por defecto
-    from src.config import SEED
-except ImportError:
-    SEED = 42
+from src.config import SEED
 
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "results"
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -424,7 +425,96 @@ def summarize_routes(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+# --- Varias semillas -----------------------------------------------------------------------
+
+def summarize_seeds(runs) -> pd.DataFrame:
+    """Una fila por semilla con los números principales. ``runs``: [(seed, iso, cmp_)]."""
+    rows = []
+    for seed, iso, cmp_ in runs:
+        v = _valid(iso)["isolation"]
+        row = {
+            "seed": seed,
+            "origenes": len(iso),
+            "validos": int(len(v)),
+            "aislamiento_media": float(v.mean()) if len(v) else float("nan"),
+            "aislamiento_mediana": float(v.median()) if len(v) else float("nan"),
+            "aislamiento_p75": float(v.quantile(0.75)) if len(v) else float("nan"),
+        }
+        if cmp_ is not None and not cmp_.empty:
+            row.update({
+                "pares": len(cmp_),
+                "misma_ruta_pct": 100.0 * float(cmp_["same_route"].mean()),
+                "esfuerzo_extra_media": float(cmp_["extra_effort_pct"].mean()),
+                "esfuerzo_extra_p90": float(cmp_["extra_effort_pct"].quantile(0.9)),
+                "distancia_extra_media": float(cmp_["extra_length_pct"].mean()),
+            })
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def spread(df: pd.DataFrame, by=None) -> pd.DataFrame:
+    """Media, desviación típica, mínimo y máximo de las columnas numéricas entre semillas.
+
+    Con ``by`` (p. ej. "banda") se agrupa antes; sin ``by`` resume la tabla entera.
+    """
+    num = df.drop(columns=["seed"], errors="ignore")
+    if by is None:
+        return num.select_dtypes("number").agg(["mean", "std", "min", "max"]).T
+    return (
+        num.groupby(by, observed=False)
+        .agg(["mean", "std", "min", "max"])
+    )
+
+
+def algorithm_functions(algo: str):
+    """(reach_fn, route_fn) para ``--algo``: None, None con NetworkX (por defecto)."""
+    if algo == "networkx":
+        return None, None
+    if algo != "dijkstra":
+        raise ValueError(f"algo desconocido: {algo!r}")
+    from src.algorithms.dijkstra import dijkstra
+    from src.algorithms.isochrones import dijkstra_reach
+
+    def route_fn(G_, s, t, w):
+        return dijkstra(G_, s, t, w).path or None
+
+    return dijkstra_reach, route_fn
+
+
 # --- Ejecución ----------------------------------------------------------------------------
+
+def _run_one(G, a, seed, zone, tag, reach_fn, route_fn, max_dist, verbose):
+    """Aislamiento y rutas con una semilla; guarda los CSV con la etiqueta ``tag``."""
+    iso = isolation_index(G, a.radius, a.origins, seed, primary=a.primary, zone=zone,
+                          min_reach=a.min_reach, reach_fn=reach_fn)
+    iso.to_csv(RESULTS_DIR / f"isolation_{tag}.csv", index=False)
+    summarize_by_cell(iso).to_csv(RESULTS_DIR / f"isolation_cells_{tag}.csv", index=False)
+    by_elev = summarize_by_elevation(iso)
+    by_elev.to_csv(RESULTS_DIR / f"isolation_elevation_{tag}.csv", index=False)
+    excluded = summarize_excluded(iso)
+    excluded.to_csv(RESULTS_DIR / f"isolation_excluded_{tag}.csv", index=False)
+    plot_isolation(iso, RESULTS_DIR / f"isolation_{tag}.png",
+                   title=f"Aislamiento por pendiente ({a.mode}, {a.zone}, R = {a.radius:g} m)")
+    cmp_ = route_comparison(G, a.pairs, seed, min_dist=500.0, max_dist=max_dist,
+                            route_fn=route_fn, zone=zone)
+    cmp_.to_csv(RESULTS_DIR / f"route_comparison_{tag}.csv", index=False)
+
+    if verbose:
+        print(f"Orígenes: {len(iso)}  válidos: {int(iso['valid'].sum())} "
+              f"(>= {a.min_reach} nodos alcanzables)")
+        print("\nOrígenes excluidos por pocos nodos alcanzables, por altitud:")
+        print(excluded.round(1).to_string(index=False))
+        print(_valid(iso)[[f"isolation_{k}" for k in DIRECTIONS]].describe().round(3))
+        print("\nPor bandas de altitud:")
+        print(by_elev.round(3).to_string(index=False))
+        if cmp_.empty:
+            print("\nRutas: ningún par con camino; revisad --max-dist y la zona.")
+        else:
+            print(f"\nRutas: {len(cmp_)} pares entre 500 y {max_dist:g} m en línea recta "
+                  f"({cmp_['same_route'].mean():.1%} con la misma ruta)")
+            print(summarize_routes(cmp_).round(2))
+    return iso, cmp_
+
 
 def main() -> None:
     import argparse
@@ -447,7 +537,11 @@ def main() -> None:
                    help="algoritmo de caminos mínimos: dijkstra usa dijkstra_reach "
                         "(isócronas) para el aislamiento y dijkstra para route_comparison")
     p.add_argument("--radii", type=float, nargs="+", default=None,
-                   help="radios para el análisis de sensibilidad (p. ej. 500 1000 1500 3000)")
+                   help="radios para el análisis de sensibilidad (p. ej. 500 1000 1500 3000); "
+                        "se calcula con la primera semilla")
+    p.add_argument("--seeds", type=int, nargs="+", default=[SEED],
+                   help="semillas para orígenes y pares (p. ej. 42 43 44); "
+                        f"por defecto {SEED}")
     a = p.parse_args()
 
     from src.data.weights import prepare_graph
@@ -457,52 +551,40 @@ def main() -> None:
     zone = load_zone(a.zone)
     tag = f"{a.mode}_{a.zone}"
     max_dist = a.max_dist if a.max_dist is not None else MAX_DIST[a.mode]
+    reach_fn, route_fn = algorithm_functions(a.algo)
+    several = len(a.seeds) > 1
 
-    route_fn = None
-    reach_fn = None
-    if a.algo == "dijkstra":
-        from src.algorithms.dijkstra import dijkstra
-        from src.algorithms.isochrones import dijkstra_reach
-
-        reach_fn = dijkstra_reach
-
-        def route_fn(G_, s, t, w):
-            return dijkstra(G_, s, t, w).path or None
-
-    iso = isolation_index(G, a.radius, a.origins, primary=a.primary, zone=zone,
-                          min_reach=a.min_reach, reach_fn=reach_fn)
-    iso.to_csv(RESULTS_DIR / f"isolation_{tag}.csv", index=False)
-    summarize_by_cell(iso).to_csv(RESULTS_DIR / f"isolation_cells_{tag}.csv", index=False)
-    by_elev = summarize_by_elevation(iso)
-    by_elev.to_csv(RESULTS_DIR / f"isolation_elevation_{tag}.csv", index=False)
-    plot_isolation(iso, RESULTS_DIR / f"isolation_{tag}.png",
-                   title=f"Aislamiento por pendiente ({a.mode}, {a.zone}, R = {a.radius:g} m)")
-    print(f"Orígenes: {len(iso)}  válidos: {int(iso['valid'].sum())} "
-          f"(>= {a.min_reach} nodos alcanzables)")
-    excluded = summarize_excluded(iso)
-    excluded.to_csv(RESULTS_DIR / f"isolation_excluded_{tag}.csv", index=False)
-    print("\nOrígenes excluidos por pocos nodos alcanzables, por altitud:")
-    print(excluded.round(1).to_string(index=False))
-    print(_valid(iso)[[f"isolation_{k}" for k in DIRECTIONS]].describe().round(3))
-    print("\nPor bandas de altitud:")
-    print(by_elev.round(3).to_string(index=False))
+    runs = []
+    for seed in a.seeds:
+        if several:
+            print(f"\n===== Semilla {seed} =====")
+        run_tag = f"{tag}_s{seed}" if several else tag
+        iso, cmp_ = _run_one(G, a, seed, zone, run_tag, reach_fn, route_fn, max_dist,
+                             verbose=True)
+        runs.append((seed, iso, cmp_))
 
     if a.radii:
-        sens = radius_sensitivity(G, a.radii, n_origins=a.origins, primary=a.primary,
-                            zone=zone, min_reach=a.min_reach, reach_fn=reach_fn)
+        sens = radius_sensitivity(G, a.radii, n_origins=a.origins, seed=a.seeds[0],
+                                  primary=a.primary, zone=zone, min_reach=a.min_reach,
+                                  reach_fn=reach_fn)
         sens.to_csv(RESULTS_DIR / f"isolation_radius_{tag}.csv", index=False)
-        print("\nSensibilidad al radio:")
+        print(f"\nSensibilidad al radio (semilla {a.seeds[0]}):")
         print(sens.round(3).to_string(index=False))
 
-    cmp_ = route_comparison(G, a.pairs, min_dist=500.0, max_dist=max_dist,
-                            route_fn=route_fn, zone=zone)
-    cmp_.to_csv(RESULTS_DIR / f"route_comparison_{tag}.csv", index=False)
-    if cmp_.empty:
-        print("\nRutas: ningún par con camino; revisad --max-dist y la zona.")
-        return
-    print(f"\nRutas: {len(cmp_)} pares entre 500 y {max_dist:g} m en línea recta "
-          f"({cmp_['same_route'].mean():.1%} con la misma ruta)")
-    print(summarize_routes(cmp_).round(2))
+    if several:
+        per_seed = summarize_seeds(runs)
+        per_seed.to_csv(RESULTS_DIR / f"seeds_{tag}.csv", index=False)
+        bands = pd.concat(
+            [summarize_by_elevation(iso).assign(seed=seed) for seed, iso, _ in runs],
+            ignore_index=True,
+        )
+        bands.to_csv(RESULTS_DIR / f"seeds_elevation_{tag}.csv", index=False)
+        print(f"\n===== Resumen de {len(a.seeds)} semillas =====")
+        print(per_seed.round(3).to_string(index=False))
+        print("\nVariación entre semillas:")
+        print(spread(per_seed).round(3).to_string())
+        print("\nAislamiento medio por banda de altitud (media, desviación, mín., máx.):")
+        print(spread(bands[["banda", "media"]], by="banda").round(3).to_string())
 
 
 if __name__ == "__main__":
