@@ -9,6 +9,7 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
+from src.algorithms.bellman_ford import bellman_ford
 from src.algorithms.bidirectional import bidirectional
 from src.algorithms.dijkstra import dijkstra
 from src.algorithms.networkx_baseline import networkx_baseline
@@ -17,8 +18,9 @@ ALGORITHMS = {
     "dijkstra": dijkstra,
     "networkx_baseline": networkx_baseline,
     "bidirectional": bidirectional,
-    # "bellman_ford": bellman_ford,
+    "bellman_ford": bellman_ford,
 }
+
 WEIGHTS = ["length", "travel_time"]
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 NETWORKS = ["drive", "walk", "bike"]
@@ -95,7 +97,7 @@ def real_graph(request):
     import osmnx as ox
     G = ox.load_graphml(path)
     nodes = sorted(max(nx.strongly_connected_components(G), key=len))
-    return G, nodes
+    return request.param, G, nodes
 
 
 # ---------------------------------------------------------------- tests
@@ -141,9 +143,15 @@ def test_random_graphs(algorithm, weight, seed):
 @algorithms
 @weights
 def test_real_graph(real_graph, algorithm, weight):
-    """30 consultas aleatorias sobre la red real de Gran Canaria."""
-    G, nodes = real_graph
+    """30 consultas aleatorias sobre cada red real (Bellman-Ford: 3, y solo en drive)."""
+    network, G, nodes = real_graph
+    n_queries = 30
+    if algorithm is bellman_ford:
+        # Tarda 1-4 s por consulta en drive y hasta 1 min en walk: pocas consultas, solo drive
+        if network != "drive":
+            pytest.skip("Bellman-Ford en walk/bike tarda demasiado (hasta 1 min por consulta)")
+        n_queries = 3
     rng = random.Random(42)
-    for _ in range(30):
+    for _ in range(n_queries):
         s, t = rng.sample(nodes, 2)
         check_route(G, algorithm, s, t, weight)
