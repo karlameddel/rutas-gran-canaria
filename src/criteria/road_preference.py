@@ -48,6 +48,20 @@ def _as_list(highway) -> list:
     return [highway]
 
 
+def scaled_penalties(scale: float) -> dict:
+    """``PENALTIES`` con cada penalización multiplicada por ``scale``: ``1 + scale·(f − 1)``.
+
+    ``scale = 0`` quita todas las penalizaciones, ``1`` deja las de por defecto y ``2`` las
+    duplica. Para el análisis de sensibilidad.
+    """
+    if scale < 0:
+        raise ValueError("scale debe ser >= 0 (los factores no pueden bajar de 1).")
+    return {
+        mode: {h: 1.0 + scale * (f - 1.0) for h, f in table.items()}
+        for mode, table in PENALTIES.items()
+    }
+
+
 def highway_factor(highway, mode: str, penalties: dict | None = None) -> float:
     """Factor de penalización de una arista. Si hay varios tipos, se toma el más penalizado."""
     table = (penalties or PENALTIES)[mode]

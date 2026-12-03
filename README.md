@@ -52,7 +52,7 @@ Todos los algoritmos tienen la siguiente firma base:
 - [x] Base común: `graph_loader.py` y `common.py` (PR #1 integrado en `main`).
 - [x] Contratos comunes: firma de los algoritmos, `RouteResult`, cálculo del coste y recuento de nodos expandidos.
 - [ ] Verificar la limpieza definitiva de archivos duplicados, estructura de paquetes y dependencias.
-- [ ] Descargar y guardar en `data/` los grafos `drive`, `walk` y `bike` y documentar sus tamaños.
+- [x] Descargar y guardar en `data/` los grafos `drive`, `walk` y `bike` y documentar sus tamaños (en `DATA_SOURCES.md`).
 
 ### Fase de desarrollo (cada una en su rama)
 
@@ -151,3 +151,23 @@ Generación de las gráficas:
 Los experimentos con esfuerzo requieren un grafo peatonal o ciclista previamente enriquecido con los atributos de elevación, pendiente y esfuerzo.
 
 Los resultados se almacenan en `results/`. Las ejecuciones preliminares permiten comprobar la corrección y el rendimiento antes de realizar los experimentos definitivos de mayor tamaño.
+## Pendiente, esfuerzo y zonas aisladas
+
+Requiere el modelo de elevación en `data/` (ver `DATA_SOURCES.md`). La primera vez se prepara el grafo con elevación, pendiente y esfuerzo (tarda unos minutos y se guarda en `data/gran_canaria_{walk,bike}_effort.graphml`):
+
+    python -m src.data.weights --mode walk --dem data/GLO30_N27_00_W016_00.tif data/GLO30_N28_00_W016_00.tif
+    python -m src.data.weights --mode bike --dem data/GLO30_N27_00_W016_00.tif data/GLO30_N28_00_W016_00.tif
+
+Índice de aislamiento y comparación de rutas (más corta frente a menor esfuerzo):
+
+    python -m src.experiments.analysis --mode walk --radii 500 1000 1500 3000
+    python -m src.experiments.analysis --mode walk --zone laspalmas
+    python -m src.experiments.analysis --mode bike
+
+Opciones útiles: `--seeds 42 43 44` repite con varias semillas y resume la variación; `--algo dijkstra` usa nuestros algoritmos (isócronas y Dijkstra) en lugar de NetworkX.
+
+Sensibilidad a los supuestos propios (modelo de bici y penalizaciones por tipo de vía), con los mismos orígenes y pares en todos los escenarios:
+
+    python -m src.experiments.sensitivity --mode bike --study bici
+    python -m src.experiments.sensitivity --mode walk --study vias
+    python -m src.experiments.sensitivity --mode bike --study vias

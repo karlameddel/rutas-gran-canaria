@@ -37,10 +37,16 @@ MAX_VALID_ELEVATION = 3000.0  # m. (el techo de Gran Canaria es ~1950 m)
 _MINETTI_FLAT = 2.5          # J/(kg·m) en llano (término independiente del polinomio)
 _MINETTI_RANGE = 0.45        # rango de validez del polinomio (pendiente de -45 % a +45 %)
 
-# Bici (modelo propio simplificado, a calibrar y justificar):
-_BIKE_UP = 35.0     # cada 1 % de subida suma 0,35 al factor (5 % -> x2,75)
-_BIKE_DOWN = 15.0   # cada 1 % de bajada resta 0,15 al factor...
-_BIKE_FLOOR = 0.4   # ...hasta un suelo (frenado, pedaleo parcial)
+# Bici (modelo propio simplificado, a calibrar y justificar). El análisis de sensibilidad
+# (src/experiments/sensitivity.py) prueba otros valores pasando ``bike_params``.
+BIKE_PARAMS = {
+    "up": 35.0,     # cada 1 % de subida suma 0,35 al factor (5 % -> x2,75)
+    "down": 15.0,   # cada 1 % de bajada resta 0,15 al factor...
+    "floor": 0.4,   # ...hasta un suelo (frenado, pedaleo parcial)
+}
+_BIKE_UP = BIKE_PARAMS["up"]
+_BIKE_DOWN = BIKE_PARAMS["down"]
+_BIKE_FLOOR = BIKE_PARAMS["floor"]
 
 
 # --- Modelo de esfuerzo -------------------------------------------------------------------
@@ -58,23 +64,42 @@ def _walk_factor(g):
     return minetti_walk_cost(g) / _MINETTI_FLAT
 
 
-def _bike_factor(g):
+def bike_params(overrides: dict | None = None) -> dict:
+    """Parámetros del modelo de bici: los de ``BIKE_PARAMS`` con ``overrides`` encima.
+
+    Exige ``up >= 0``, ``down >= 0`` y ``0 < floor <= 1`` (el llano siempre vale 1).
+    """
+    unknown = set(overrides or {}) - set(BIKE_PARAMS)
+    if unknown:
+        raise ValueError(f"Parámetros de bici desconocidos: {sorted(unknown)}")
+    p = {**BIKE_PARAMS, **(overrides or {})}
+    if p["up"] < 0 or p["down"] < 0 or not 0 < p["floor"] <= 1:
+        raise ValueError(f"Parámetros de bici fuera de rango: {p}")
+    return p
+
+
+def _bike_factor(g, params: dict | None = None):
+    p = bike_params(params)
     g = np.asarray(g, dtype=float)
-    return np.where(g >= 0, 1.0 + _BIKE_UP * g, np.maximum(_BIKE_FLOOR, 1.0 + _BIKE_DOWN * g))
+    return np.where(g >= 0, 1.0 + p["up"] * g, np.maximum(p["floor"], 1.0 + p["down"] * g))
 
 
 _FACTORS = {"walk": _walk_factor, "bike": _bike_factor}
 
 
-def effort_factor(grade, mode: str, max_grade: float = MAX_GRADE):
+def effort_factor(grade, mode: str, max_grade: float = MAX_GRADE, params: dict | None = None):
     """Factor de esfuerzo (1 = llano) para una pendiente o un array de pendientes.
 
     La pendiente se recorta a [-max_grade, max_grade] antes de evaluar el modelo.
+    ``params`` cambia los parámetros del modelo de bici (ver ``bike_params``); el modelo a
+    pie es el de la bibliografía y no admite parámetros.
     """
     if mode not in _FACTORS:
         raise ValueError(f"mode debe ser 'walk' o 'bike' (recibido: {mode!r})")
+    if params and mode != "bike":
+        raise ValueError("Solo el modelo de bici admite parámetros.")
     g = np.clip(np.asarray(grade, dtype=float), -max_grade, max_grade)
-    f = _FACTORS[mode](g)
+    f = _bike_factor(g, params) if mode == "bike" else _walk_factor(g)
     return float(f) if np.ndim(f) == 0 else f
 
 
@@ -96,24 +121,34 @@ def _walk_min_factor(max_grade: float) -> float:
     return float(np.min(_walk_factor(np.array(candidates))))
 
 
-def _bike_min_factor(max_grade: float) -> float:
+def _bike_min_factor(max_grade: float, params: dict | None = None) -> float:
     """Mínimo EXACTO del factor en bici: en subida el factor es >= 1; en bajada es
-    max(suelo, 1 - _BIKE_DOWN * |pendiente|), que es mínimo en la bajada más fuerte."""
-    return max(_BIKE_FLOOR, 1.0 - _BIKE_DOWN * max_grade)
+    max(suelo, 1 - down * |pendiente|), que es mínimo en la bajada más fuerte."""
+    p = bike_params(params)
+    return min(1.0, max(p["floor"], 1.0 - p["down"] * max_grade))
 
 
 _MIN_FACTORS = {"walk": _walk_min_factor, "bike": _bike_min_factor}
 
 
-def min_effort_factor(mode: str, max_grade: float = MAX_GRADE, margin: float = 1.0 - 1e-12) -> float:
+def min_effort_factor(
+    mode: str,
+    max_grade: float = MAX_GRADE,
+    margin: float = 1.0 - 1e-12,
+    params: dict | None = None,
+) -> float:
     """Cota inferior EXACTA de effort/length para el modo dado y ``max_grade``.
 
     Se calcula analíticamente (ver ``_walk_min_factor`` y ``_bike_min_factor``). El ``margin``
-    solo absorbe el error de redondeo de coma flotante (1e-12 relativo).
+    solo absorbe el error de redondeo de coma flotante (1e-12 relativo). ``params``: ver
+    ``effort_factor``.
     """
     if mode not in _MIN_FACTORS:
         raise ValueError(f"mode debe ser 'walk' o 'bike' (recibido: {mode!r})")
-    return float(_MIN_FACTORS[mode](max_grade) * margin)
+    if params and mode != "bike":
+        raise ValueError("Solo el modelo de bici admite parámetros.")
+    value = _bike_min_factor(max_grade, params) if mode == "bike" else _walk_min_factor(max_grade)
+    return float(value * margin)
 
 
 # Cota inferior de effort/length por modo (válida con MAX_GRADE por defecto).
@@ -277,12 +312,21 @@ def add_edge_grades(G: nx.MultiDiGraph, max_grade: float = MAX_GRADE) -> nx.Mult
     return G
 
 
-def add_edge_effort(G: nx.MultiDiGraph, mode: str, max_grade: float = MAX_GRADE):
-    """Añade ``effort`` = length * factor(grade) a cada arista (en metros equivalentes)."""
+def add_edge_effort(
+    G: nx.MultiDiGraph,
+    mode: str,
+    max_grade: float = MAX_GRADE,
+    params: dict | None = None,
+):
+    """Añade ``effort`` = length * factor(grade) a cada arista (en metros equivalentes).
+
+    Usa la ``grade`` ya guardada en las aristas, así que se puede recalcular con otros
+    ``params`` (modelo de bici) sin volver a leer el MDT.
+    """
     edges = [d for _, _, d in G.edges(data=True)]
     lengths = np.array([d["length"] for d in edges], dtype=float)
     grades = np.array([d["grade"] for d in edges], dtype=float)
-    effort = lengths * effort_factor(grades, mode, max_grade)
+    effort = lengths * effort_factor(grades, mode, max_grade, params)
     for d, e in zip(edges, effort):
         d["effort"] = float(e)
     return G
