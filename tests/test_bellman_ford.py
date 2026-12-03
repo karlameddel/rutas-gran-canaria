@@ -41,6 +41,14 @@ def test_negative_cycle_raises():
     with pytest.raises(nx.NetworkXUnbounded):
         bellman_ford(G, "s", "t")
 
+def test_negative_cycle_raises_even_if_source_is_target():
+    """NetworkX devuelve 0 cuando source == target sin buscar ciclos; nosotros somos
+    coherentes con el caso general y lanzamos la excepción."""
+    G = graph_from([("s", "a", 1), ("a", "b", -2), ("b", "a", 1)])
+    assert nx.bellman_ford_path_length(G, "s", "s", weight="length") == 0
+    with pytest.raises(nx.NetworkXUnbounded):
+        bellman_ford(G, "s", "s")
+
 
 def test_unreachable_negative_cycle_is_ignored():
     # El ciclo negativo x <-> y no se alcanza desde s, así que no afecta

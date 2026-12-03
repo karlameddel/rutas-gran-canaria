@@ -21,6 +21,10 @@ def bellman_ford(G, source, target, weight="length"):
     Para en cuanto una ronda completa no cambia ningún coste. `expanded` cuenta las
     relajaciones, es decir, las aristas examinadas (|E| por ronda): no es comparable con
     los nodos expandidos de Dijkstra y A*.
+
+    Si hay un ciclo negativo alcanzable desde source se lanza ``nx.NetworkXUnbounded``
+    aunque el ciclo no afecte a target, también con source == target. NetworkX hace lo
+    mismo salvo en ese último caso, en el que devuelve 0 sin mirar los ciclos.
     """
     if source not in G or target not in G:
         raise nx.NodeNotFound("Source or target is not in the graph")
