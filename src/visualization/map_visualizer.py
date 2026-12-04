@@ -22,14 +22,20 @@ import folium
 from branca.colormap import LinearColormap, StepColormap
 
 GRAN_CANARIA_CENTER = (27.96, -15.60)
-# Mapas de fondo (se cambian en el control de capas). Ninguno necesita clave de API; los de
-# CARTO (p. ej. "CartoDB positron") ahora sí la piden y salen tachados.
+# Mapas de fondo (se cambian en el control de capas). Ninguno necesita clave de API y todos
+# funcionan abriendo el HTML con doble clic. No usamos los de CARTO ("CartoDB positron"), que
+# ahora piden clave, ni los de openstreetmap.org, que bloquean (403) las páginas abiertas
+# desde el disco porque el navegador no envía la cabecera Referer.
 TILES = {
     "Gris claro": "Esri.WorldGrayCanvas",
     "Relieve": "OpenTopoMap",
-    "Calles": "OpenStreetMap.Mapnik",
+    "Calles": "Esri.WorldStreetMap",
     "Satélite": "Esri.WorldImagery",
 }
+
+# Las rutas y las calles dibujadas salen de OpenStreetMap: la licencia (ODbL) pide citarlo
+# aunque el mapa de fondo sea de otro proveedor.
+OSM_ATTRIBUTION = "Red viaria: © OpenStreetMap contributors (ODbL)"
 
 # Colores bien distinguibles entre sí (y para daltonismo rojo-verde)
 PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2"]
@@ -123,14 +129,17 @@ def base_map(
 
     ``tiles``: {nombre: proveedor de xyzservices} con los mapas de fondo (el primero es el
     que se ve al abrir); por defecto, ``TILES``. ``attribution``: texto que se añade a los
-    créditos de abajo a la derecha (p. ej. ``COPERNICUS_ATTRIBUTION``).
+    créditos de abajo a la derecha (p. ej. ``COPERNICUS_ATTRIBUTION``), además de
+    ``OSM_ATTRIBUTION``, que va siempre.
     """
     import xyzservices.providers as xyz
 
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
     for i, (name, provider) in enumerate((tiles or TILES).items()):
         tp = xyz.query_name(provider)
-        attr = tp.html_attribution + (f" | {html.escape(attribution)}" if attribution else "")
+        attr = f"{tp.html_attribution} | {html.escape(OSM_ATTRIBUTION)}"
+        if attribution:
+            attr += f" | {html.escape(attribution)}"
         folium.TileLayer(tp, name=name, attr=attr, show=(i == 0)).add_to(m)
     if title:
         m.get_root().html.add_child(folium.Element(

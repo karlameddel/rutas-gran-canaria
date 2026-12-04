@@ -136,7 +136,10 @@ def test_routes_map_with_routes_from_other_graphs(city):
 def test_attribution_is_added_to_the_credits(city):
     page = mv.routes_map(city, {"r": [1, 2]}, attribution=mv.COPERNICUS_ATTRIBUTION).get_root().render()
     assert has(page, "Copernicus WorldDEM-30")
-    assert "Copernicus" not in mv.routes_map(city, {"r": [1, 2]}).get_root().render()
+    plain = mv.routes_map(city, {"r": [1, 2]}).get_root().render()
+    assert "Copernicus" not in plain
+    assert has(plain, "OpenStreetMap contributors")      # la red siempre se cita
+    assert "tile.openstreetmap.org" not in plain        # bloquea los HTML abiertos con doble clic
 
 
 def test_isochrone_lines_put_each_street_in_the_right_band(city):
