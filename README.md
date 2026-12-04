@@ -171,3 +171,10 @@ Sensibilidad a los supuestos propios (modelo de bici y penalizaciones por tipo d
     python -m src.experiments.sensitivity --mode bike --study bici
     python -m src.experiments.sensitivity --mode walk --study vias
     python -m src.experiments.sensitivity --mode bike --study vias
+
+## Mapas interactivos
+
+    python -m src.experiments.make_maps
+    python -m src.experiments.make_maps --only algoritmos isocronas
+
+Genera en `results/maps/` (se abren con el navegador): la misma ruta con cada algoritmo, más corta frente a más rápida en coche, la misma consulta en coche, a pie y en bici, e isócronas a 5, 10, 15 y 20 min. Si existe el grafo con esfuerzo, también más corta frente a menor esfuerzo a pie y en bici. Las funciones de dibujo están en `src/visualization/map_visualizer.py`; para mapas con datos derivados del MDT hay que pasar `attribution=COPERNICUS_ATTRIBUTION`.
