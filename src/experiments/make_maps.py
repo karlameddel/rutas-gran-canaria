@@ -7,6 +7,10 @@
 * ``criterios_walk.html`` y ``criterios_bike.html``: más corta frente a menor esfuerzo. Solo si
   ya existe el grafo con esfuerzo (``python -m src.data.weights``); si no, se avisa y se salta.
 * ``isocronas_drive.html`` e ``isocronas_walk.html``: zona alcanzable a 5, 10, 15 y 20 min.
+* ``aislamiento_{walk,bike}_{laspalmas,isla}.html``: índice de aislamiento por pendiente
+  (orígenes, zonas de ~1 km y los 5 pares con más diferencia entre la ruta más corta y la de
+  menor esfuerzo). Solo para los resultados de ``python -m src.experiments.analysis`` que
+  existan; las rutas, solo si existe el grafo con esfuerzo.
 
 Uso (desde la raíz del repo):
 
@@ -31,7 +35,8 @@ PLACES = {
     "Campus de Tafira (ULPGC)": (28.0710, -15.4540),
 }
 ISOCHRONE_MINUTES = (5, 10, 15, 20)
-MAPS = ("algoritmos", "criterios", "modos", "esfuerzo", "isocronas")
+MAPS = ("algoritmos", "criterios", "modos", "esfuerzo", "isocronas", "aislamiento")
+ISOLATION_ROUTES = 5   # pares dibujados en los mapas de aislamiento
 
 
 def _node(G, place: str):
@@ -180,6 +185,42 @@ def main() -> None:
         for mode in ("drive", "walk"):
             print(f"Isócronas ({mode})...")
             done(map_isochrones(graph(mode), mode), f"isocronas_{mode}.html")
+    if "aislamiento" in a.only:
+        map_isolation_all(done)
+
+
+def map_isolation_all(done, results_dir=None):
+    """Un mapa de aislamiento por cada modo y zona con resultados de ``analysis``."""
+    from src.experiments.analysis import algorithm_functions
+    from src.visualization import isolation_map as im
+
+    _, route_fn = algorithm_functions("dijkstra")
+    effort_graphs = {}
+    made = 0
+    for mode in ("walk", "bike"):
+        for zone in ("laspalmas", "isla"):
+            seed = im.find_results(mode, zone, results_dir)
+            if seed is False:
+                print(f"Sin resultados de aislamiento {mode}/{zone}: se salta "
+                      f"(python -m src.experiments.analysis --mode {mode} --zone {zone}).")
+                continue
+            iso, routes = im.load_results(mode, zone, seed, results_dir)
+            if mode not in effort_graphs:
+                path = DATA_DIR / f"gran_canaria_{mode}_effort.graphml"
+                if routes is not None and path.exists():
+                    from src.data.weights import prepare_graph
+
+                    effort_graphs[mode] = prepare_graph(mode)
+                else:
+                    effort_graphs[mode] = None
+            G = effort_graphs[mode]
+            print(f"Mapa de aislamiento ({mode}, {zone}"
+                  f"{f', semilla {seed}' if seed is not None else ''})...")
+            m = im.isolation_map(iso, im.title_for(mode, zone, seed), routes, G,
+                                 ISOLATION_ROUTES if G is not None else 0, route_fn)
+            done(m, f"aislamiento_{mode}_{zone}.html")
+            made += 1
+    return made
 
 
 if __name__ == "__main__":

@@ -178,3 +178,8 @@ Sensibilidad a los supuestos propios (modelo de bici y penalizaciones por tipo d
     python -m src.experiments.make_maps --only algoritmos isocronas
 
 Genera en `results/maps/` (se abren con el navegador): la misma ruta con cada algoritmo, más corta frente a más rápida en coche, la misma consulta en coche, a pie y en bici, e isócronas a 5, 10, 15 y 20 min. Si existe el grafo con esfuerzo, también más corta frente a menor esfuerzo a pie y en bici. Las funciones de dibujo están en `src/visualization/map_visualizer.py`; para mapas con datos derivados del MDT hay que pasar `attribution=COPERNICUS_ATTRIBUTION`.
+
+Mapas de zonas aisladas (orígenes coloreados por el índice de aislamiento, zonas de ~1 km y los 5 pares con más diferencia entre la ruta más corta y la de menor esfuerzo), a partir de los resultados de `src.experiments.analysis`:
+
+    python -m src.experiments.make_maps --only aislamiento
+    python -m src.visualization.isolation_map --mode walk --zone laspalmas --seed 42 --routes 10
