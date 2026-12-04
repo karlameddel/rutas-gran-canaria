@@ -197,3 +197,45 @@ def test_points_map_greys_out_invalid_rows():
 def test_save_map_creates_the_folder(city, tmp_path):
     path = mv.save_map(mv.routes_map(city, {"r": [1, 2]}), tmp_path / "sub" / "mapa.html")
     assert path.exists() and "leaflet" in path.read_text(encoding="utf-8").lower()
+
+
+
+# --- Control de capas y título ----------------------------------------------------------------
+
+def _points_df():
+    return pd.DataFrame({"x": [-15.40, -15.50], "y": [28.10, 28.00],
+                         "isolation": [0.1, 0.5], "valid": [True, True]})
+
+
+def test_each_map_has_exactly_one_layer_control_by_default(city):
+    maps = [
+        mv.routes_map(city, {"r": [1, 2]}),
+        mv.isochrone_map(city, 1, [10.0, 30.0], "travel_time"),
+        mv.points_map(_points_df(), "isolation"),
+    ]
+    for m in maps:
+        assert m.get_root().render().count("L.control.layers(") == 1
+
+
+def test_layer_control_can_be_added_after_extra_layers():
+    """Con layer_control=False se añaden capas propias y el control va al final: así
+    conoce todas las capas (si se escribe antes, el navegador no lo muestra)."""
+    m = mv.points_map(_points_df(), "isolation", layer_control=False)
+    assert "L.control.layers(" not in m.get_root().render()
+    extra = folium.FeatureGroup(name="Capa extra").add_to(m)
+    mv.add_layer_control(m)
+    page = m.get_root().render()
+    assert page.count("L.control.layers(") == 1
+    control = page.find("var layer_control_")      # empieza el control: la lista de capas
+    assert control != -1
+    groups = [c.get_name() for c in m._children.values() if isinstance(c, folium.FeatureGroup)]
+    assert extra.get_name() in groups and len(groups) == 2
+    for name in groups:
+        assert page.find(f"var {name}") < control, name
+    assert has(page[control:], "Capa extra")
+
+
+def test_title_moves_below_the_colour_legend_on_narrow_windows(city):
+    page = mv.routes_map(city, {"r": [1, 2]}, title="Prueba").get_root().render()
+    assert 'class="map-title"' in page and "@media (max-width: 800px)" in page
+    assert "map-title" not in mv.routes_map(city, {"r": [1, 2]}).get_root().render()

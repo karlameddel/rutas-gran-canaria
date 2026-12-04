@@ -8,6 +8,9 @@ guarda con ``save_map`` y se abre en el navegador:
 * ``isochrone_map``: zona alcanzable desde un punto, por bandas (p. ej. 5, 10 y 15 min).
 * ``points_map``: puntos coloreados por un valor numérico (p. ej. el índice de aislamiento).
 
+Para añadir capas propias a uno de estos mapas, creadlo con ``layer_control=False``, añadid
+las capas y terminad con ``add_layer_control(m)`` (ver su docstring).
+
 Las rutas se dibujan con la geometría real de las calles (atributo ``geometry`` de OSMnx) y,
 entre aristas paralelas, con la más barata según ``weight``, igual que hacen los algoritmos.
 """
@@ -142,18 +145,37 @@ def base_map(
             attr += f" | {html.escape(attribution)}"
         folium.TileLayer(tp, name=name, attr=attr, show=(i == 0)).add_to(m)
     if title:
+        m.get_root().header.add_child(folium.Element(_TITLE_CSS))
         m.get_root().html.add_child(folium.Element(
-            '<div style="position: fixed; top: 10px; left: 50px; max-width: 45%; z-index: 1000; '
-            'background: white; padding: 6px 10px; border-radius: 4px; '
-            'box-shadow: 0 1px 4px rgba(0,0,0,.3); font: 14px sans-serif;">'
-            f"<b>{html.escape(title)}</b></div>"
+            f'<div class="map-title"><b>{html.escape(title)}</b></div>'
         ))
     return m
 
 
-def _layer_control(m):
-    """Control de capas abierto, abajo a la derecha: hace de leyenda."""
+# Arriba a la izquierda, al lado del zoom. Con la ventana estrecha bajaría a la altura de la
+# leyenda de colores (arriba a la derecha, ~330 px) y se montarían: entonces va debajo de ella.
+_TITLE_CSS = """<style>
+.map-title {
+    position: fixed; top: 10px; left: 50px; max-width: 45%; z-index: 1000;
+    background: white; padding: 6px 10px; border-radius: 4px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.3); font: 14px sans-serif;
+}
+@media (max-width: 800px) {
+    .map-title { top: 75px; left: 10px; max-width: calc(100% - 20px); font-size: 13px; }
+}
+</style>"""
+
+
+def add_layer_control(m):
+    """Añade el control de capas (abierto, abajo a la derecha: hace de leyenda).
+
+    Tiene que ser lo ÚLTIMO que se añade al mapa: folium escribe el control en el HTML en el
+    orden en que se añadió y solo conoce las capas que ya estaban. Por eso ``routes_map``,
+    ``isochrone_map`` y ``points_map`` tienen ``layer_control=False``: para añadir capas
+    propias a su mapa y llamar a esta función al final.
+    """
     folium.LayerControl(position="bottomright", collapsed=False).add_to(m)
+    return m
 
 
 def _legend_label(color: str, text: str) -> str:
@@ -195,6 +217,7 @@ def routes_map(
     tiles=None,
     graphs: dict | None = None,
     attribution: str | None = None,
+    layer_control: bool = True,
 ):
     """Dibuja varias rutas sobre el mismo mapa.
 
@@ -241,7 +264,8 @@ def routes_map(
     for label, path in routes.items():
         if not path:
             print(f"Aviso: '{label}' no tiene camino y no se dibuja.")
-    _layer_control(m)
+    if layer_control:
+        add_layer_control(m)
     _fit(m, all_coords, n)
     return m
 
@@ -301,6 +325,7 @@ def isochrone_map(
     colors: list | None = None,
     tiles=None,
     attribution: str | None = None,
+    layer_control: bool = True,
 ):
     """Calles alcanzables desde ``source``, coloreadas por bandas de coste.
 
@@ -354,7 +379,8 @@ def isochrone_map(
         vmax=radii[-1] / scale,
         caption=f"Coste desde el origen ({unit})",
     ).add_to(m)
-    _layer_control(m)
+    if layer_control:
+        add_layer_control(m)
     coords = [p for band_lines in lines for line in band_lines for p in line]
     _fit(m, coords, sum(1 for band_lines in lines if band_lines))
     return m
@@ -377,6 +403,7 @@ def points_map(
     tooltip_cols=(),
     tiles=None,
     attribution: str | None = None,
+    layer_control: bool = True,
 ):
     """Un círculo por fila de ``df``, coloreado por la columna ``value`` (escala viridis).
 
@@ -421,6 +448,7 @@ def points_map(
     g_ok.add_to(m)
 
     cmap.add_to(m)
-    _layer_control(m)
+    if layer_control:
+        add_layer_control(m)
     _fit(m, list(zip(df[lat], df[lon])), 2 if not bad.empty else 1)
     return m
