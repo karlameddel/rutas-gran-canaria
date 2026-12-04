@@ -1,16 +1,19 @@
 """Tests de los mapas de folium (sin red: solo se genera el HTML, no se descargan teselas)."""
 import json
 
-import folium
 import networkx as nx
 import pandas as pd
 import pytest
-from shapely.geometry import LineString
 
-from src.algorithms.common import RouteResult
-from src.algorithms.dijkstra import dijkstra
-from src.algorithms.isochrones import dijkstra_reach
-from src.visualization import map_visualizer as mv
+# Si falta folium o shapely, se saltan estos tests en vez de fallar (como los de rasterio).
+# Tiene que ir antes de importar map_visualizer, que importa folium al cargarse.
+folium = pytest.importorskip("folium")
+LineString = pytest.importorskip("shapely.geometry").LineString
+
+from src.algorithms.common import RouteResult  # noqa: E402
+from src.algorithms.dijkstra import dijkstra  # noqa: E402
+from src.algorithms.isochrones import dijkstra_reach  # noqa: E402
+from src.visualization import map_visualizer as mv  # noqa: E402
 
 
 def has(page: str, text: str) -> bool:
