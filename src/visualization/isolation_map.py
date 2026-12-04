@@ -134,20 +134,6 @@ def add_routes(m, G, pairs: pd.DataFrame, route_fn=None):
     return m
 
 
-def _layer_control_last(m):
-    """Lleva el control de capas al final del mapa.
-
-    ``points_map`` lo añade al terminar; si después se añaden más capas, el control queda
-    escrito antes que ellas en el HTML, el navegador no las encuentra y el control no se
-    muestra. Moverlo al final lo arregla.
-    """
-    for key, child in list(m._children.items()):
-        if isinstance(child, folium.LayerControl):
-            del m._children[key]
-            m.add_child(child, name=key)
-    return m
-
-
 def isolation_map(iso: pd.DataFrame, title: str | None = None, routes=None, G=None,
                   n_routes: int = 0, route_fn=None, cells_on: bool = False):
     """Mapa completo: orígenes (``points_map``), zonas de ~1 km y, si hay grafo, rutas."""
@@ -158,12 +144,13 @@ def isolation_map(iso: pd.DataFrame, title: str | None = None, routes=None, G=No
         title=title, vmin=vmin, vmax=vmax,
         tooltip_cols=("elevation", "reach_length_round_trip", "reach_effort_round_trip"),
         attribution=mv.COPERNICUS_ATTRIBUTION,
+        layer_control=False,          # el control se añade al final, tras las capas propias
     )
     add_cells(m, iso, vmin, vmax, show=cells_on)
     pairs = top_route_pairs(routes, n_routes)
     if G is not None and len(pairs):
         add_routes(m, G, pairs, route_fn)
-    return _layer_control_last(m)
+    return mv.add_layer_control(m)
 
 
 def title_for(mode: str, zone: str, seed=None) -> str:
