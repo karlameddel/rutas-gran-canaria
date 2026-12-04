@@ -68,7 +68,7 @@ Cada integrante desarrolla los módulos asignados, sus pruebas y su documentaci�
 - Registro de las versiones de las librerías utilizadas.
 - Preparación de la presentación.
 
-El apartado de uso de IA no se deja para el final: se va rellenando en `docs/ia_log.md` durante todo el proyecto.
+El apartado de uso de IA no se deja para el final: se va anotando durante todo el proyecto y se recoge en la sección «Uso de la inteligencia artificial» de la memoria.
 
 ## Reparto
 
@@ -84,7 +84,7 @@ Cada integrante tiene asignado un bloque de código, tests, visualización y una
 | **Memoria** | Resumen, introducción y motivación, descripción del problema, estado del arte general de caminos mínimos, formulación del camino mínimo como problema de optimización y algoritmos clásicos | Estado del arte de A* y heurísticas, formulación multicriterio, metodología experimental y resultados | Datos (OSM, elevación, licencias), estado del arte de elevación y esfuerzo, modelo de esfuerzo, análisis de zonas aisladas, discusión y conclusiones |
 | **Revisa los PR de** | María | Karla | Sara |
 
-**Juntas:** base común, `docs/ia_log.md` (cada una su sección, se actualiza en cada PR), `docs/memoria/referencias.md` (cada una las suyas, verificadas), presentación y revisión final de la memoria.
+**Juntas:** base común, sección de uso de IA de la memoria, `docs/memoria/referencias.md` (cada una las suyas, verificadas), presentación y revisión final de la memoria.
 
 Las funciones de dibujo de `map_visualizer.py` (Sara) las reutiliza Karla para sus mapas, para no duplicar código.
 
@@ -122,7 +122,7 @@ Las funciones de dibujo de `map_visualizer.py` (Sara) las reutiliza Karla para s
 - Ningún PR se mergea sin las pruebas correspondientes y la validación frente a NetworkX cuando proceda.
 - Cada PR lo revisa la persona asignada antes de hacer merge. Las revisiones adicionales entre integrantes están permitidas.
 - Si alguien necesita cambiar la interfaz común (`common.py`), se avisa a las otras dos antes.
-- Cada una anota en `docs/ia_log.md` qué le pidió a la IA, cómo verificó los resultados y qué errores encontró a medida que trabaja.
+- Cada una anota qué le pidió a la IA, cómo verificó los resultados y qué errores encontró a medida que trabaja, para la sección de uso de IA de la memoria.
 
 ## Ejecución de los tests
 
