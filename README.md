@@ -29,6 +29,8 @@ En Windows (PowerShell):
 Instalar las dependencias:
 
     python -m pip install -r requirements.txt
+    
+Probado con Python 3.12.
 
 La primera vez que se carga el grafo se descarga de OpenStreetMap (tarda unos minutos) y se guarda en `data/`, que no se sube a GitHub.
 
@@ -51,7 +53,7 @@ Todos los algoritmos tienen la siguiente firma base:
 - [x] Estructura del repositorio.
 - [x] Base común: `graph_loader.py` y `common.py` (PR #1 integrado en `main`).
 - [x] Contratos comunes: firma de los algoritmos, `RouteResult`, cálculo del coste y recuento de nodos expandidos.
-- [ ] Verificar la limpieza definitiva de archivos duplicados, estructura de paquetes y dependencias.
+- [x] Verificar la limpieza definitiva de archivos duplicados, estructura de paquetes y dependencias.
 - [x] Descargar y guardar en `data/` los grafos `drive`, `walk` y `bike` y documentar sus tamaños (en `DATA_SOURCES.md`).
 
 ### Fase de desarrollo (cada una en su rama)
@@ -136,7 +138,7 @@ Para ejecutar únicamente los tests de A*:
 
 ## Benchmark de A*
 
-Ejemplo de ejecución preliminar sobre la red de carreteras, optimizando la distancia:
+Ejecución sobre la red de carreteras, optimizando la distancia:
 
     python -m src.experiments.benchmark --network drive --weight length --queries 200 --repeats 3
 
@@ -150,7 +152,8 @@ Generación de las gráficas:
 
 Los experimentos con esfuerzo requieren un grafo peatonal o ciclista previamente enriquecido con los atributos de elevación, pendiente y esfuerzo.
 
-Los resultados se almacenan en `results/`. Las ejecuciones preliminares permiten comprobar la corrección y el rendimiento antes de realizar los experimentos definitivos de mayor tamaño.
+Los resultados se almacenan en `results/`.
+
 ## Pendiente, esfuerzo y zonas aisladas
 
 Requiere el modelo de elevación en `data/` (ver `DATA_SOURCES.md`). La primera vez se prepara el grafo con elevación, pendiente y esfuerzo (tarda unos minutos y se guarda en `data/gran_canaria_{walk,bike}_effort.graphml`):
