@@ -4,6 +4,46 @@ Solo entran referencias reales y consultadas, con la referencia completa comprob
 
 ## Algoritmos de caminos mínimos (Sara y María)
 
+### Algoritmos clásicos y mapas (Sara)
+
+- **Dijkstra, E. W. (1959).** A note on two problems in connexion with graphs. *Numerische Mathematik*, 1(1), 269–271. https://doi.org/10.1007/BF01386390
+  - Uso: algoritmo de Dijkstra (`src/algorithms/dijkstra.py`) y Dijkstra con corte para las isócronas y el índice de aislamiento (`src/algorithms/isochrones.py`).
+
+- **Ford, L. R., Jr. (1956).** *Network Flow Theory* (Paper P-923). RAND Corporation, Santa Monica, CA. Copia en DTIC: https://apps.dtic.mil/sti/pdfs/AD0422842.pdf
+  - Uso: origen del algoritmo de Bellman-Ford (`src/algorithms/bellman_ford.py`).
+
+- **Bellman, R. (1958).** On a routing problem. *Quarterly of Applied Mathematics*, 16(1), 87–90. https://doi.org/10.1090/qam/102435
+  - Uso: ecuaciones de optimalidad de Bellman y algoritmo de Bellman-Ford.
+
+- **Moore, E. F. (1959).** The shortest path through a maze. En *Proceedings of the International Symposium on the Theory of Switching, Part II* (pp. 285–292). Harvard University Press, Cambridge, MA.
+  - Uso: tercera fuente de Bellman-Ford-Moore y variante con cola (SPFA), que se menciona pero no se implementa.
+
+- **Pohl, I. (1971).** Bi-directional search. En B. Meltzer y D. Michie (Eds.), *Machine Intelligence 6* (pp. 127–140). Edinburgh University Press, Edimburgo. https://aitopics.org/doc/classics:49B0B811
+  - Uso: búsqueda bidireccional (`src/algorithms/bidirectional.py`).
+
+- **Fredman, M. L. y Tarjan, R. E. (1987).** Fibonacci heaps and their uses in improved network optimization algorithms. *Journal of the ACM*, 34(3), 596–615. https://doi.org/10.1145/28869.28874
+  - Uso: coste de Dijkstra con montículos de Fibonacci, en el estado del arte.
+
+- **Cormen, T. H., Leiserson, C. E., Rivest, R. L. y Stein, C. (2009).** *Introduction to Algorithms* (3.ª ed.). MIT Press, Cambridge, MA. ISBN 978-0-262-03384-8.
+  - Uso: complejidad de Bellman-Ford y detección de ciclos negativos.
+
+- **Ahuja, R. K., Magnanti, T. L. y Orlin, J. B. (1993).** *Network Flows: Theory, Algorithms, and Applications*. Prentice Hall, Englewood Cliffs, NJ. ISBN 0-13-617549-X.
+  - Uso: clasificación en algoritmos de etiquetado permanente y de corrección de etiquetas, formulación como flujo de coste mínimo y unimodularidad total.
+
+- **Schrijver, A. (2012).** On the history of the shortest path problem. *Documenta Mathematica*, Extra Volume: Optimization Stories, 155–167. https://doi.org/10.4171/DMS/6/19
+  - Uso: historia del problema en el estado del arte.
+
+- **Bast, H., Delling, D., Goldberg, A. V., Müller-Hannemann, M., Pajor, T., Sanders, P., Wagner, D. y Werneck, R. F. (2016).** Route Planning in Transportation Networks. En L. Kliemann y P. Sanders (Eds.), *Algorithm Engineering: Selected Results and Surveys* (LNCS 9220, pp. 19–80). Springer, Cham. https://doi.org/10.1007/978-3-319-49487-6_2
+  - Uso: técnicas de aceleración en redes de carreteras y criterio de parada de la búsqueda bidireccional.
+
+- **Hagberg, A. A., Schult, D. A. y Swart, P. J. (2008).** Exploring Network Structure, Dynamics, and Function using NetworkX. En G. Varoquaux, T. Vaught y J. Millman (Eds.), *Proceedings of the 7th Python in Science Conference (SciPy 2008)* (pp. 11–15). Pasadena, CA. https://proceedings.scipy.org/articles/TCWV9851
+  - Uso: implementaciones de referencia para validar nuestros algoritmos (`src/algorithms/networkx_baseline.py` y `tests/`).
+
+- **folium** (Python Visualization). folium: Python Data, Leaflet.js Maps, versión 1.0.0. https://python-visualization.github.io/folium/ (consultado el 04/12/2026).
+  - Uso: mapas interactivos de rutas, isócronas y aislamiento (`src/visualization/`).
+
+### A* y optimización multicriterio (María)
+
 _Pendiente de completar._
 
 ## Elevación, esfuerzo y datos (Karla)
