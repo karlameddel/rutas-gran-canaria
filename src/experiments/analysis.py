@@ -378,7 +378,7 @@ def route_comparison(
     filas que ``n_pairs``.
 
     ``route_fn(G, source, target, weight) -> lista de nodos | None``. Con un RouteResult de
-    vuestros algoritmos: ``lambda G, s, t, w: dijkstra(G, s, t, w).path or None``.
+    nuestros algoritmos: ``lambda G, s, t, w: dijkstra(G, s, t, w).path or None``.
     """
     route_fn = route_fn or _nx_route
     if pairs is None:
