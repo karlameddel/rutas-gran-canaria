@@ -1,16 +1,14 @@
-"""Genera los mapas interactivos del proyecto en ``results/maps/`` (HTML, se abren en el navegador).
+"""Genera los mapas interactivos del proyecto en ``results/maps/`` (HTML).
 
-* ``algoritmos_drive.html``: la misma consulta con cada algoritmo (coste, nodos expandidos y
-  tiempo al pasar el ratón por la ruta o en el control de capas).
-* ``criterios_drive.html``: ruta más corta frente a ruta más rápida en coche.
-* ``modos.html``: la misma consulta en coche (más rápida), a pie y en bici (más cortas).
-* ``criterios_walk.html`` y ``criterios_bike.html``: más corta frente a menor esfuerzo. Solo si
-  ya existe el grafo con esfuerzo (``python -m src.data.weights``); si no, se avisa y se salta.
-* ``isocronas_drive.html`` e ``isocronas_walk.html``: zona alcanzable a 5, 10, 15 y 20 min.
-* ``aislamiento_{walk,bike}_{laspalmas,isla}.html``: índice de aislamiento por pendiente
-  (orígenes, zonas de ~1 km y los 5 pares con más diferencia entre la ruta más corta y la de
-  menor esfuerzo). Solo para los resultados de ``python -m src.experiments.analysis`` que
-  existan; las rutas, solo si existe el grafo con esfuerzo.
+* ``algoritmos_drive.html``: la misma consulta con cada algoritmo (coste, nodos y tiempo).
+* ``criterios_drive.html``: ruta más corta frente a más rápida en coche.
+* ``modos.html``: la misma consulta en coche, a pie y en bici.
+* ``criterios_{walk,bike}.html``: más corta frente a menor esfuerzo (requiere el grafo con
+  esfuerzo, ``python -m src.data.weights``; si no existe, se salta).
+* ``isocronas_{drive,walk}.html``: zona alcanzable a 5, 10, 15 y 20 min.
+* ``aislamiento_{walk,bike}_{laspalmas,isla}.html``: índice de aislamiento por origen y por
+  zonas de ~1 km, con los 5 pares más distintos (requiere los resultados de
+  ``python -m src.experiments.analysis``; las rutas, también el grafo con esfuerzo).
 
 Uso (desde la raíz del repo):
 

@@ -1,19 +1,16 @@
-"""Mapa de zonas aisladas por la pendiente, con las funciones comunes de ``map_visualizer``.
+"""Mapa de zonas aisladas por la pendiente, a partir de los CSV de ``src.experiments.analysis``.
 
-Lee los CSV que genera ``python -m src.experiments.analysis`` y dibuja, sobre el fondo de
-``map_visualizer``:
+Capas, sobre el fondo de ``map_visualizer``:
 
-* **Orígenes** coloreados por el índice de aislamiento (ida y vuelta), con ``points_map``.
-  Al pasar el ratón se ve el índice, la altitud y los nodos alcanzables con cada presupuesto.
-  Los orígenes con pocos nodos alcanzables van en gris, en su propia capa.
-* **Zonas de ~1 km**: aislamiento medio por celda (capa apagada al abrir).
-* **Rutas** (opcional, capa apagada al abrir): los pares en los que más se diferencian la
-  ruta más corta y la de menor esfuerzo, con los mismos colores que ``make_maps`` (azul: más corta; rojo: menor
-  esfuerzo).
+* **Orígenes** coloreados por el índice de ida y vuelta (``points_map``). Al pasar el ratón
+  se ven el índice, la altitud y los nodos alcanzables; los no válidos van en gris en su capa.
+* **Zonas de ~1 km**: aislamiento medio por celda (apagada al abrir).
+* **Rutas** (opcional, apagada al abrir): los pares con más diferencia entre la ruta más corta
+  (azul) y la de menor esfuerzo (rojo).
 
-Lleva la nota de Copernicus, obligatoria porque el índice sale del modelo de elevación.
+Incluye la nota de Copernicus, obligatoria al usar el modelo de elevación.
 
-Uso, desde la raíz del repo y después de ``analysis``:
+Uso (desde la raíz del repo, después de ``analysis``):
 
     python -m src.experiments.make_maps --only aislamiento
     python -m src.visualization.isolation_map --mode walk --zone laspalmas --seed 42 --routes 5

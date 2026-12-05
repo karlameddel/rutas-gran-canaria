@@ -1,18 +1,14 @@
-"""Mapas interactivos con folium: rutas, comparativa de criterios, isócronas y puntos.
+"""Funciones de dibujo comunes con folium; todas devuelven un ``folium.Map`` (guardar con ``save_map``).
 
-Son las funciones de dibujo comunes del equipo. Todas devuelven un ``folium.Map`` que se
-guarda con ``save_map`` y se abre en el navegador:
+* ``routes_map``: varias rutas, cada una en su capa, con longitud, tiempo y esfuerzo al pasar el ratón.
+* ``isochrone_map``: zona alcanzable desde un punto, por bandas de tiempo.
+* ``points_map``: puntos coloreados por un valor (p. ej. el índice de aislamiento).
 
-* ``routes_map``: varias rutas sobre el mismo mapa (una por algoritmo o por criterio), cada
-  una en su capa, con su longitud, tiempo y esfuerzo al pasar el ratón.
-* ``isochrone_map``: zona alcanzable desde un punto, por bandas (p. ej. 5, 10 y 15 min).
-* ``points_map``: puntos coloreados por un valor numérico (p. ej. el índice de aislamiento).
+Para añadir capas propias: crear el mapa con ``layer_control=False``, añadirlas y terminar con
+``add_layer_control(m)``.
 
-Para añadir capas propias a uno de estos mapas, creadlo con ``layer_control=False``, añadid
-las capas y terminad con ``add_layer_control(m)`` (ver su docstring).
-
-Las rutas se dibujan con la geometría real de las calles (atributo ``geometry`` de OSMnx) y,
-entre aristas paralelas, con la más barata según ``weight``, igual que hacen los algoritmos.
+Las rutas siguen la geometría real de las calles (``geometry`` de OSMnx) y, entre aristas
+paralelas, usan la más barata según ``weight``, como los algoritmos.
 """
 from __future__ import annotations
 

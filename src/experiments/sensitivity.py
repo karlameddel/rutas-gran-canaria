@@ -1,21 +1,17 @@
-"""Análisis de sensibilidad: ¿aguantan los resultados si cambian los supuestos propios?
+"""Análisis de sensibilidad a los supuestos propios (no tomados de la bibliografía).
 
-Dos supuestos del proyecto no salen de la bibliografía:
+* Modelo de esfuerzo en bici (``elevation.BIKE_PARAMS``).
+* Penalizaciones por tipo de vía (``road_preference.PENALTIES``).
 
-* los parámetros del modelo de esfuerzo en **bici** (``elevation.BIKE_PARAMS``);
-* las **penalizaciones por tipo de vía** (``road_preference.PENALTIES``).
-
-Este módulo repite el índice de aislamiento y la comparación de rutas con varios escenarios,
-con los MISMOS orígenes y los MISMOS pares en todos, para que las diferencias se deban solo
-al supuesto que cambia. El esfuerzo se recalcula a partir de la pendiente ya guardada en el
-grafo (no hace falta volver a leer el MDT) y al terminar el grafo vuelve a su estado inicial.
+Repite el índice de aislamiento y la comparación de rutas en cada escenario, con los mismos
+orígenes y pares. El esfuerzo se recalcula con la pendiente ya guardada en el grafo, que al
+terminar vuelve a su estado inicial.
 
 Escenarios:
 
-* ``bici``: modelo base, uno más suave, uno más duro y uno sin ayuda en las bajadas.
-  Solo con ``--mode bike``.
-* ``vias``: sin penalizaciones, las de por defecto y el doble. Usa ``effort_pref``
-  (= esfuerzo × penalización) como peso, con ``--mode walk`` o ``--mode bike``.
+* ``bici`` (solo ``--mode bike``): base, suave, duro y sin ayuda en bajadas.
+* ``vias`` (``walk`` o ``bike``): sin penalizaciones, por defecto y doble; peso
+  ``effort_pref`` (esfuerzo × penalización).
 
 Uso (desde la raíz del repo, con el grafo ya preparado):
 

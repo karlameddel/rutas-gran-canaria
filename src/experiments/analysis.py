@@ -1,40 +1,29 @@
-"""Análisis de la pregunta de investigación: ¿qué zonas quedan "aisladas" por la pendiente?
+"""Pregunta de investigación: ¿qué zonas quedan "aisladas" por la pendiente?
 
-Dos análisis sobre un grafo ya preparado con ``src.data.weights.prepare_graph``:
+Trabaja sobre un grafo preparado con ``src.data.weights.prepare_graph``.
 
-1. ``isolation_index``: desde cada origen, cuántos nodos se alcanzan con un presupuesto de R
-   metros de distancia frente a R metros de esfuerzo (esfuerzo = metros equivalentes en
-   llano). En terreno llano ambos coinciden (índice 0). Un índice de 0,3 significa que, con
-   el esfuerzo de caminar R metros en llano, se alcanza un 30 % menos de nodos que con R
-   metros de distancia. Negativo = la pendiente ayuda (bajadas).
-   Se calcula en tres sentidos, porque bajar cuesta menos que el llano y las zonas altas
-   salen muy accesibles si solo se mide salir:
-     * ``out``:        salir del origen (ida).
-     * ``in``:         llegar al origen (vuelta, sobre el grafo invertido).
-     * ``round_trip``: ida y vuelta con un presupuesto TOTAL de R (nodos v con
-                       coste(origen->v) + coste(v->origen) <= R). Es el valor por defecto de la
-                       columna ``isolation``.
-   Un origen solo es ``valid`` si alcanza al menos ``min_reach`` nodos con el presupuesto de
-   distancia: en puntos aislados (final de una carretera rural) el cociente sale de muy pocos
-   nodos y es más ruido que señal. Los resúmenes solo usan los orígenes válidos.
-2. ``route_comparison``: en pares origen-destino a distancia de peatón/ciclista (entre
-   ``min_dist`` y ``max_dist`` en línea recta), cuánto esfuerzo extra cuesta la ruta más corta
-   frente a la de menor esfuerzo, y cuánta distancia extra tiene la ruta de menor esfuerzo.
+1. ``isolation_index``: desde cada origen, compara los nodos alcanzables con un presupuesto
+   de R metros de distancia y con R metros de esfuerzo (metros equivalentes en llano).
+   Índice 0 = llano; 0,3 = un 30 % menos de nodos; negativo = la pendiente ayuda.
+   Sentidos: ``out`` (ida), ``in`` (vuelta, grafo invertido) y ``round_trip`` (ida y vuelta
+   con presupuesto total R; es la columna ``isolation``), porque si solo se mide la salida
+   las zonas altas parecen accesibles. Solo son ``valid`` los orígenes que alcanzan al
+   menos ``min_reach`` nodos por distancia; los resúmenes usan solo esos.
+2. ``route_comparison``: en pares a distancia de peatón o ciclista (``min_dist``–``max_dist``
+   en línea recta), esfuerzo extra de la ruta más corta y distancia extra de la de menor
+   esfuerzo.
 
-Resúmenes para la memoria: por celdas (``summarize_by_cell``), por bandas de altitud
-(``summarize_by_elevation``) y sensibilidad al radio (``radius_sensitivity``).
+Resúmenes: ``summarize_by_cell``, ``summarize_by_elevation`` y ``radius_sensitivity``.
+Usa NetworkX por defecto; para usar nuestros algoritmos, pasar ``reach_fn`` / ``route_fn``.
 
-Por defecto usa NetworkX para los caminos mínimos. Para usar vuestros algoritmos, pasad
-``reach_fn`` / ``route_fn`` (ver las firmas más abajo).
-
-Uso (desde la raíz del repo, con el grafo ya preparado):
+Uso (desde la raíz del repo):
 
     python -m src.experiments.analysis --mode walk
     python -m src.experiments.analysis --mode walk --zone laspalmas --radii 500 1000 1500 3000
     python -m src.experiments.analysis --mode walk --seeds 42 43 44 --algo dijkstra
 
-Con varias semillas (``--seeds``) se repite todo con orígenes y pares distintos y se resume la
-variación entre semillas (media, desviación típica, mínimo y máximo).
+Con ``--seeds`` se repite con orígenes y pares distintos y se resume la variación entre
+semillas (media, desviación típica, mínimo y máximo).
 """
 from __future__ import annotations
 
