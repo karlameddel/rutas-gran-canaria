@@ -44,7 +44,14 @@ Solo entran referencias reales y consultadas, con la referencia completa comprob
 
 ### A* y optimización multicriterio (María)
 
-_Pendiente de completar._
+- **Hart, P. E., Nilsson, N. J. y Raphael, B. (1968).** A Formal Basis for the Heuristic Determination of Minimum Cost Paths. *IEEE Transactions on Systems Science and Cybernetics*, 4(2), 100–107. https://doi.org/10.1109/TSSC.1968.300136
+  - Uso: fundamento teórico del algoritmo A*, función de evaluación, admisibilidad y consistencia de las heurísticas (`src/algorithms/astar.py` y `src/algorithms/heuristics.py`).
+
+- **Goldberg, A. V. y Harrelson, C. (2005).** Computing the Shortest Path: A* Search Meets Graph Theory. En *Proceedings of the Sixteenth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA)* (pp. 156–165). https://www.microsoft.com/en-us/research/publication/computing-the-shortest-path-a-search-meets-graph-theory-2/
+  - Uso: heurística ALT basada en landmarks y la desigualdad triangular, preprocesamiento de distancias en grafos dirigidos y estrategias de selección de landmarks (`src/algorithms/heuristics.py`). También sirve de fundamento para la comparación experimental entre selección aleatoria y farthest selection (`src/experiments/benchmark.py`).
+
+- **Ehrgott, M. (2005).** *Multicriteria Optimization* (2.ª ed.). Springer, Berlin, Heidelberg. https://doi.org/10.1007/3-540-27659-9
+  - Uso: formulación del problema de optimización multicriterio distancia/esfuerzo, dominancia de Pareto, soluciones eficientes y método de suma ponderada. Fundamenta las limitaciones de la aproximación del frente de Pareto mediante un barrido finito de pesos (`src/multicriteria/pareto.py`).
 
 ## Elevación, esfuerzo y datos (Karla)
 
