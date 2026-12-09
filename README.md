@@ -1,188 +1,215 @@
-# Rutas óptimas en Gran Canaria
+# 🗺️ Rutas óptimas en Gran Canaria
 
-Proyecto D2: búsqueda de rutas óptimas sobre la red viaria real de Gran Canaria (OpenStreetMap + OSMnx).
+**Caminos mínimos sobre la red viaria real de la isla y cuánto aísla la pendiente a quien va a pie o en bici.**
 
-Equipo: Sara, María y Karla.
+![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
+![Datos](https://img.shields.io/badge/datos-OpenStreetMap%20%C2%B7%20Copernicus%20DEM-7EBC6F)
+![Asignatura](https://img.shields.io/badge/ULPGC-Optimizaci%C3%B3n%20y%20Heur%C3%ADstica-003366)
 
-## Pregunta de investigación
+Proyecto D2 de *Optimización y Heurística* (Grado en Ciencia e Ingeniería de Datos, ULPGC, curso 2026–2027).
+Autoras: **Sara**, **María** y **Karla**.
 
-Más allá de comparar algoritmos, el proyecto intenta responder a esto:
+---
 
-> ¿Qué zonas de Gran Canaria (con Las Palmas de Gran Canaria como caso de estudio) quedan "aisladas" para una persona a pie o en bici por culpa de la pendiente, y cuánto esfuerzo extra supone la ruta más corta frente a la de menor esfuerzo?
+## ❓ La pregunta
 
-La respuesta sale de combinar los algoritmos (Dijkstra, A*, búsqueda bidireccional y Bellman-Ford), un modelo de esfuerzo basado en la pendiente y un barrido de pesos distancia/esfuerzo para aproximar el frente de Pareto.
+> ¿Qué zonas de Gran Canaria (con Las Palmas de Gran Canaria como caso de estudio) quedan **aisladas** para una persona a pie o en bici por culpa de la pendiente, y cuánto esfuerzo extra supone la ruta más corta frente a la de menor esfuerzo?
 
-## Instalación
+Para responderla hemos implementado desde cero los algoritmos clásicos de caminos mínimos, los hemos comparado sobre la red real de la isla y les hemos añadido un criterio de **esfuerzo** calculado a partir de la elevación del terreno.
 
-Crear un entorno virtual:
+## ✨ Lo más interesante
 
-    python3 -m venv .venv
+| | |
+|---|---|
+| ⛰️ **La altitud aísla** | A pie, con el esfuerzo de recorrer 1,5 km en llano (ida y vuelta), se alcanza un **9 %** menos de lugares en la costa y un **28 %** menos por encima de los 1000 m. |
+| 🏘️ **En la ciudad, lo que aísla es la ladera** | En Las Palmas de Gran Canaria, los barrios del escalón entre la ciudad baja y Ciudad Alta (El Batán, Guiniguada, Las Rehoyas, Tomás Morales, Schamann) pierden hasta un **36 %**, más que las zonas altas, que son más llanas. |
+| 🚶 **Elegir ruta apenas compensa** | La ruta más corta cuesta de media solo un **1 %** más de esfuerzo que la de menor esfuerzo a pie, y un **5 %** en bici. La cuesta se paga casi siempre. |
+| 🧭 **ALT es la heurística más robusta** | Al minimizar el esfuerzo, A* con la distancia en línea recta solo ahorra un 21 % de nodos; con ALT (8 *landmarks*) ahorra un **83 %**. |
+| ✅ **Todo validado** | Los cuatro algoritmos dan el mismo coste que NetworkX en todas las consultas, y los resultados se mantienen con varias semillas, presupuestos y parámetros. |
 
-Activar el entorno en macOS o Linux:
+El análisis completo, con sus limitaciones, está en la memoria del proyecto.
 
-    source .venv/bin/activate
+## 🧩 Qué hay dentro
 
-En Windows (PowerShell):
+**Algoritmos** (`src/algorithms/`), todos escritos desde cero con la misma interfaz:
 
-    .venv\Scripts\Activate.ps1
+| Algoritmo | Fichero | Idea |
+|---|---|---|
+| Dijkstra | `dijkstra.py` | Cola de prioridad con descarte perezoso y parada en el destino |
+| Dijkstra bidireccional | `bidirectional.py` | Busca a la vez desde el origen y desde el destino; para cuando las dos fronteras ya no pueden mejorar el mejor camino |
+| Bellman-Ford | `bellman_ford.py` | Rondas de relajación con parada anticipada; detecta ciclos negativos |
+| A* | `astar.py`, `heuristics.py` | Heurística nula, geodésica escalada y ALT (*landmarks* aleatorios o lejanos) |
+| Isócronas | `isochrones.py` | Dijkstra con corte: todo lo alcanzable con un presupuesto |
 
-Instalar las dependencias:
+**Criterios de coste** (`src/criteria/`, `src/data/weights.py`):
 
-    python -m pip install -r requirements.txt
-    
-Probado con Python 3.12.
+- **Distancia** (m) y **tiempo de viaje** (s).
+- **Esfuerzo** (metros equivalentes en llano): pendiente de cada tramo a partir del modelo de elevación Copernicus GLO-30, con el modelo energético de Minetti et al. (2002) a pie y un modelo propio en bici.
+- **Preferencia por tipo de vía**: penalizaciones (siempre ≥ 1) a autovías, escaleras, etc.
 
-La primera vez que se carga el grafo se descarga de OpenStreetMap (tarda unos minutos) y se guarda en `data/`, que no se sube a GitHub.
+**Experimentos** (`src/experiments/`, `src/multicriteria/`):
 
-## Interfaz común
+- Benchmark de A* y sus heurísticas, con verificación frente a NetworkX.
+- Frente de Pareto distancia/esfuerzo por suma ponderada.
+- Índice de aislamiento, comparación de rutas y análisis de sensibilidad.
 
-Todos los algoritmos tienen la siguiente firma base:
+**Mapas interactivos** (`src/visualization/`): rutas, isócronas y zonas aisladas con folium.
 
-    def nombre(G, source, target, weight="length") -> RouteResult
+## 🔄 Cómo encaja todo
 
-- `weight`: `"length"` (metros), `"travel_time"` (segundos) o `"effort"` (coste de esfuerzo por pendiente, definido en `src/criteria/elevation.py`).
-- `RouteResult` (en `src/algorithms/common.py`) devuelve `path`, `cost` y `expanded`.
-- `expanded`: número de nodos expandidos durante la búsqueda. En Bellman-Ford se contabilizan las relajaciones de aristas, por lo que esta métrica no es directamente comparable con la del resto.
-- Para cargar el grafo: `from src.data.graph_loader import load_graph` y luego `load_graph("drive")`, `load_graph("walk")` o `load_graph("bike")`.
-- A* admite adicionalmente una heurística previamente construida para evitar repetir el preprocesamiento en cada consulta.
+```mermaid
+flowchart LR
+    OSM["OpenStreetMap"] -->|load_graph| G["Grafo drive / walk / bike"]
+    DEM["Copernicus GLO-30"] --> W
+    G --> W["weights.prepare_graph<br/>pendiente y esfuerzo"]
+    G --> ALG["Algoritmos"]
+    W --> ALG
+    ALG --> B["Benchmark y Pareto"]
+    ALG --> AN["Aislamiento y rutas"]
+    AN --> S["Sensibilidad"]
+    B --> R["results/ (CSV y figuras)"]
+    AN --> R
+    S --> R
+    R --> M["Mapas interactivos"]
+```
 
-## Fases
+## 🚀 Instalación
 
-### Fase inicial (juntas)
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
 
-- [x] Estructura del repositorio.
-- [x] Base común: `graph_loader.py` y `common.py` (PR #1 integrado en `main`).
-- [x] Contratos comunes: firma de los algoritmos, `RouteResult`, cálculo del coste y recuento de nodos expandidos.
-- [x] Verificar la limpieza definitiva de archivos duplicados, estructura de paquetes y dependencias.
-- [x] Descargar y guardar en `data/` los grafos `drive`, `walk` y `bike` y documentar sus tamaños (en `DATA_SOURCES.md`).
+Probado con Python 3.12. Las versiones de las librerías están fijadas en `requirements.txt`.
 
-### Fase de desarrollo (cada una en su rama)
+### Datos
 
-Cada integrante desarrolla los módulos asignados, sus pruebas y su documentación mediante ramas individuales y pull requests.
+Los datos no están en el repositorio porque pesan mucho. Se guardan en `data/`:
 
-### Fase final (juntas)
+- **Red viaria:** se descarga sola de OpenStreetMap la primera vez que se carga un grafo (unos minutos).
+- **Modelo de elevación:** dos teselas de Copernicus GLO-30, necesarias solo para el criterio de esfuerzo.
 
-- Integración y validación de los métodos.
-- Ejecución de los experimentos definitivos.
-- Análisis y discusión de resultados.
-- Conclusiones y trabajo futuro.
-- Revisión de la memoria, del README y de las dependencias.
-- Registro de las versiones de las librerías utilizadas.
-- Preparación de la presentación.
+Cómo obtenerlos, sus licencias y el preprocesado están en [`DATA_SOURCES.md`](DATA_SOURCES.md).
 
-El apartado de uso de IA no se deja para el final: se va anotando durante todo el proyecto y se recoge en la sección «Uso de la inteligencia artificial» de la memoria.
+## 🧪 Uso rápido
 
-## Reparto
+```python
+import osmnx as ox
 
-Cada integrante tiene asignado un bloque de código, tests, visualización y una parte de la memoria.
+from src.data.graph_loader import load_graph
+from src.algorithms.dijkstra import dijkstra
+from src.algorithms.astar import astar
+from src.algorithms.heuristics import build_heuristic
+from src.visualization.map_visualizer import routes_map, save_map
 
-| | Sara | María | Karla |
-|---|---|---|---|
-| **Código** | Dijkstra, búsqueda bidireccional y Bellman-Ford | A* con heurísticas admisibles Zero, Haversine y ALT, benchmark de miles de consultas y aproximación del frente de Pareto distancia/esfuerzo | Elevación y pendiente, modelo de esfuerzo, preferencia de vías y pesos del grafo para bici y a pie |
-| **Tests** | Arnés común en `tests/` que compara con NetworkX en pares aleatorios y tests de sus algoritmos | Tests de A*, admisibilidad de las heurísticas, benchmark y optimización multicriterio | Tests de pendiente y esfuerzo, incluyendo valores finitos y cumplimiento de las cotas inferiores |
-| **Visualización** | Funciones comunes de Folium y mapas: rutas de cada algoritmo y comparativa de criterios (coche, bici y a pie; más corta, más rápida y de menor esfuerzo) | Gráficas del benchmark y del frente de Pareto mediante Matplotlib | Mapas y figuras de zonas aisladas por pendiente, reutilizando las funciones de Sara |
-| **Archivos** | `dijkstra.py`, `bidirectional.py`, `bellman_ford.py`, `map_visualizer.py`, `networkx_baseline.py`, `tests/test_algorithms.py` | `astar.py`, `heuristics.py`, `benchmark.py`, `config.py`, `multicriteria/pareto.py`, `experiments/make_figures.py`, `tests/test_astar.py` | `criteria/elevation.py`, `criteria/road_preference.py`, `data/weights.py`, `experiments/analysis.py`, `DATA_SOURCES.md`, `tests/test_criteria.py` |
-| **Extra (si hay tiempo)** | Isócronas: zona alcanzable desde un punto con Dijkstra con corte | Comparación de estrategias de selección y número de landmarks en ALT, incorporada al estudio experimental | Multimodal a pie + guagua (GTFS), solo si se confirma antes que hay datos descargables |
-| **Memoria** | Resumen, introducción y motivación, descripción del problema, estado del arte general de caminos mínimos, formulación del camino mínimo como problema de optimización y algoritmos clásicos | Estado del arte de A* y heurísticas, formulación multicriterio, metodología experimental y resultados | Datos (OSM, elevación, licencias), estado del arte de elevación y esfuerzo, modelo de esfuerzo, análisis de zonas aisladas, discusión y conclusiones |
-| **Revisa los PR de** | María | Karla | Sara |
+G = load_graph("drive")                                   # coche; también "walk" y "bike"
+origen = ox.distance.nearest_nodes(G, X=-15.414, Y=28.101)    # Vegueta (aprox.)
+destino = ox.distance.nearest_nodes(G, X=-15.454, Y=28.072)   # Campus de Tafira (aprox.)
 
-**Juntas:** base común, sección de uso de IA de la memoria, `docs/memoria/referencias.md` (cada una las suyas, verificadas), presentación y revisión final de la memoria.
+r1 = dijkstra(G, origen, destino, weight="length")
+alt = build_heuristic(G, weight="length", kind="alt_8")   # se construye una vez y se reutiliza
+r2 = astar(G, origen, destino, weight="length", heuristic=alt)
 
-Las funciones de dibujo de `map_visualizer.py` (Sara) las reutiliza Karla para sus mapas, para no duplicar código.
+print(r1.cost, r1.expanded)    # mismo coste...
+print(r2.cost, r2.expanded)    # ...con muchos menos nodos expandidos
 
-## Organización del trabajo
+save_map(routes_map(G, {"Dijkstra": r1, "A* (ALT)": r2}), "results/maps/mi_ruta.html")
+```
 
-- **NetworkX provisional:** María y Karla pueden utilizar NetworkX para desarrollar y probar sus partes de forma independiente. La función de `networkx_baseline.py` utiliza la interfaz común y devuelve un `RouteResult`.
-- **NetworkX como referencia:** se utiliza para validar las implementaciones propias. Los algoritmos deben obtener el mismo coste óptimo, aunque pueden devolver caminos diferentes cuando existen varias soluciones óptimas.
-- **Mismas condiciones:** todas las comparaciones de algoritmos se realizan sobre el mismo grafo, las mismas consultas y los mismos pesos. Las consultas se generan con semilla fija desde `config.py`.
-- **Extras:** son opcionales y se abordan únicamente después de completar los requisitos principales.
+Todos los algoritmos tienen la firma `algoritmo(G, origen, destino, weight)` y devuelven un `RouteResult` con `path`, `cost` y `expanded`. El peso puede ser `"length"`, `"travel_time"` o `"effort"` (este último, sobre el grafo con esfuerzo: `from src.data.weights import prepare_graph; G = prepare_graph("walk")`).
 
-## Acuerdos técnicos
+## 📊 Reproducir los resultados
 
-- **Atributos de arista:** `length`, `travel_time`, `grade` y `effort`. Al recargar un GraphML hay que comprobar que los atributos propios vuelven como números y no como texto (`edge_dtypes` en `ox.load_graphml`).
+**1. Grafo con pendiente y esfuerzo** (solo la primera vez; se guarda en `data/`):
 
-- **Heurísticas admisibles:** A* utiliza las variantes Zero, Haversine y ALT (landmarks). La heurística Haversine se escala mediante una cota inferior calculada a partir de los pesos reales de las aristas del grafo. Esta estrategia permite trabajar con distancia, tiempo y esfuerzo sin asumir una constante específica del modelo. Las heurísticas se construyen una sola vez mediante `build_heuristic` y se reutilizan durante el benchmark. Deben reconstruirse si cambia la topología del grafo o sus pesos.
+```bash
+python -m src.data.weights --mode walk --dem data/GLO30_N27_00_W016_00.tif data/GLO30_N28_00_W016_00.tif
+python -m src.data.weights --mode bike --dem data/GLO30_N27_00_W016_00.tif data/GLO30_N28_00_W016_00.tif
+```
 
-- **Heurística ALT:** utiliza distancias óptimas precalculadas desde y hacia un conjunto de landmarks, considerando el carácter dirigido del grafo. Se estudian dos estrategias de selección: aleatoria con semilla fija y farthest selection. La estrategia farthest selecciona sucesivamente los nodos más alejados del conjunto de landmarks ya elegidos, utilizando la media de las distancias de ida y vuelta como medida de separación.
+**2. Benchmark de A*** (y sus figuras):
 
-- **Variantes experimentales de A*:** Zero, Haversine, ALT con cuatro landmarks aleatorios, ALT con cuatro landmarks lejanos y ALT con ocho landmarks lejanos. La heurística Chord se descarta de la comparación definitiva por ofrecer resultados prácticamente idénticos a Haversine a la escala geográfica estudiada.
+```bash
+python -m src.experiments.benchmark --network drive --weight length --queries 200 --repeats 3
+python -m src.experiments.benchmark --graphml data/gran_canaria_walk_effort.graphml --network walk --weight effort
+python -m src.experiments.make_figures results/benchmark_drive_length.csv
+```
 
-- **Preprocesamiento:** las distancias de ALT se precalculan mediante NetworkX. La búsqueda A* se realiza mediante una implementación propia. Los tiempos de preprocesamiento se registran por separado de los tiempos de consulta para analizar su coste y amortización.
+Con `--all` se añaden Dijkstra, la búsqueda bidireccional y Bellman-Ford (este último, solo en unas pocas consultas, porque es mucho más lento).
 
-- **Optimización multicriterio:** se utiliza una suma ponderada de distancia y esfuerzo, ambos expresados en metros o metros equivalentes en llano. Alfa=0 representa la minimización exclusiva de la distancia y alfa=1 la minimización exclusiva del esfuerzo. La suma ponderada permite aproximar el frente de Pareto, pero no garantiza recuperar todas las soluciones no dominadas, especialmente las soluciones eficientes no soportadas. Un barrido finito de alfa también puede omitir soluciones soportadas.
+**3. Zonas aisladas y comparación de rutas:**
 
-- **Alcance:** se utiliza la red `drive` de Gran Canaria para el benchmark. Bellman-Ford, debido a su complejidad O(V·E), se prueba en un subgrafo o con un número reducido de consultas. Para el esfuerzo a pie y en bici se puede utilizar Las Palmas de Gran Canaria como caso de estudio si el cálculo sobre la isla completa resulta demasiado costoso.
+```bash
+python -m src.experiments.analysis --mode walk --radii 500 1000 1500 3000 --seeds 42 43 44 --algo dijkstra
+python -m src.experiments.analysis --mode walk --zone laspalmas --seeds 42 43 44 --algo dijkstra
+python -m src.experiments.analysis --mode bike --seeds 42 43 44 --algo dijkstra
+```
 
-- **Métricas experimentales:** coste de la ruta, corrección respecto a NetworkX, tiempo de consulta, número de nodos expandidos y tiempo de preprocesamiento. Las relajaciones de Bellman-Ford se analizan de forma separada.
+`--algo dijkstra` usa nuestros algoritmos en lugar de NetworkX (los resultados son idénticos).
 
-- **Reproducibilidad:** semillas fijas en `config.py`, consultas comunes para todos los métodos, scripts que regeneran las tablas y figuras, documentación de las fuentes de datos y registro final de las versiones de las librerías.
+**4. Sensibilidad a los supuestos propios** (modelo de bici y penalizaciones por tipo de vía):
 
-## Cómo trabajamos
+```bash
+python -m src.experiments.sensitivity --mode bike --study bici
+python -m src.experiments.sensitivity --mode walk --study vias
+```
 
-- Cada una en su rama (`dijkstra`, `astar`, `elevacion`…). Nada va directo a `main`.
-- Commits pequeños e incrementales siguiendo Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`), con los mensajes en inglés británico.
-- Ningún PR se mergea sin las pruebas correspondientes y la validación frente a NetworkX cuando proceda.
-- Cada PR lo revisa la persona asignada antes de hacer merge. Las revisiones adicionales entre integrantes están permitidas.
-- Si alguien necesita cambiar la interfaz común (`common.py`), se avisa a las otras dos antes.
-- Cada una anota qué le pidió a la IA, cómo verificó los resultados y qué errores encontró a medida que trabaja, para la sección de uso de IA de la memoria.
+**5. Mapas interactivos** (en `results/maps/`, se abren con el navegador):
 
-## Ejecución de los tests
+```bash
+python -m src.experiments.make_maps
+python -m src.experiments.make_maps --only aislamiento
+```
 
-Desde la raíz del repositorio y con el entorno virtual activado:
+Generan la misma ruta con cada algoritmo, la ruta más corta frente a la más rápida, la misma consulta en coche, a pie y en bici, isócronas a 5, 10, 15 y 20 minutos, la ruta más corta frente a la de menor esfuerzo y los mapas de zonas aisladas.
 
-    python -m pytest -v
+Las tablas y CSV se guardan en `results/`. Todas las consultas se sortean con semillas fijas (`src/config.py`).
 
-Para ejecutar únicamente los tests de A*:
+## ✅ Tests
 
-    python -m pytest tests/test_astar.py -v
+```bash
+python -m pytest                      # todo, incluidas las redes reales si están descargadas
+python -m pytest -m "not real_graph"  # solo los rápidos (unos segundos)
+```
 
-## Benchmark de A*
+Los tests comparan cada algoritmo con NetworkX en grafos pequeños hechos a mano, en grafos aleatorios (con arcos paralelos y de longitud cero) y en la red real, y comprueban el modelo de esfuerzo, sus cotas inferiores y los mapas.
 
-Ejecución sobre la red de carreteras, optimizando la distancia:
+## 🛠️ Decisiones de diseño
 
-    python -m src.experiments.benchmark --network drive --weight length --queries 200 --repeats 3
+- **Arcos paralelos:** entre dos nodos siempre se usa el arco más barato según el peso elegido, igual en los algoritmos y en los mapas.
+- **Nodos expandidos:** nodos sacados de la cola de prioridad, sin contar las entradas obsoletas. En Bellman-Ford se cuentan relajaciones, así que no es comparable con el resto.
+- **Heurística geodésica:** la distancia en línea recta se escala con la menor relación peso/distancia de los arcos del grafo, así que es admisible para cualquier peso (distancia, tiempo o esfuerzo).
+- **ALT:** distancias precalculadas desde y hacia cada *landmark*, porque el grafo es dirigido. Se comparan *landmarks* aleatorios y lejanos (cada uno, el más alejado de los ya elegidos).
+- **Pareto:** suma ponderada `(1 − α)·distancia + α·esfuerzo` (α = 0, solo distancia; α = 1, solo esfuerzo). Solo encuentra las soluciones soportadas, así que el frente es aproximado.
+- **Pendiente:** elevación de cada nodo suavizada con sus vecinos a 30 m o menos, y pendiente de cada tramo recortada a ±30 %.
+- **Penalizaciones por tipo de vía:** siempre ≥ 1, para que no haya costes negativos que rompan Dijkstra y A*.
+- **Índice de aislamiento:** compara los lugares alcanzables **yendo y volviendo** con el mismo presupuesto de distancia y de esfuerzo. Medir solo la ida haría parecer muy accesibles las zonas altas, porque bajar cuesta menos.
 
-Para optimizar el tiempo de viaje:
+## 📁 Estructura
 
-    python -m src.experiments.benchmark --network drive --weight travel_time --queries 200 --repeats 3
+```
+├── src/
+│   ├── algorithms/      Dijkstra, bidireccional, Bellman-Ford, A*, heurísticas, isócronas
+│   ├── criteria/        elevación, pendiente, esfuerzo y preferencia de vías
+│   ├── data/            carga de grafos y grafo con esfuerzo
+│   ├── experiments/     benchmark, aislamiento, sensibilidad, figuras y mapas
+│   ├── multicriteria/   frente de Pareto
+│   ├── visualization/   mapas con folium
+│   └── config.py        semillas y parámetros de los experimentos
+├── tests/               pruebas automáticas (pytest)
+├── docs/memoria/        referencias de la memoria
+├── data/                grafos y modelo de elevación (no se suben)
+├── results/             CSV, figuras y mapas generados
+├── DATA_SOURCES.md      origen, licencia y preprocesado de los datos
+└── requirements.txt
+```
 
-Generación de las gráficas:
+## 📜 Datos y créditos
 
-    python -m src.experiments.make_figures results/benchmark_drive_length.csv
+- Red viaria y límites: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, bajo licencia ODbL.
+- Elevación: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+- Grafos construidos con [OSMnx](https://github.com/gboeing/osmnx) (Boeing, 2017) y validados con NetworkX.
 
-Los experimentos con esfuerzo requieren un grafo peatonal o ciclista previamente enriquecido con los atributos de elevación, pendiente y esfuerzo.
-
-Los resultados se almacenan en `results/`.
-
-## Pendiente, esfuerzo y zonas aisladas
-
-Requiere el modelo de elevación en `data/` (ver `DATA_SOURCES.md`). La primera vez se prepara el grafo con elevación, pendiente y esfuerzo (tarda unos minutos y se guarda en `data/gran_canaria_{walk,bike}_effort.graphml`):
-
-    python -m src.data.weights --mode walk --dem data/GLO30_N27_00_W016_00.tif data/GLO30_N28_00_W016_00.tif
-    python -m src.data.weights --mode bike --dem data/GLO30_N27_00_W016_00.tif data/GLO30_N28_00_W016_00.tif
-
-Índice de aislamiento y comparación de rutas (más corta frente a menor esfuerzo):
-
-    python -m src.experiments.analysis --mode walk --radii 500 1000 1500 3000
-    python -m src.experiments.analysis --mode walk --zone laspalmas
-    python -m src.experiments.analysis --mode bike
-
-Opciones útiles: `--seeds 42 43 44` repite con varias semillas y resume la variación; `--algo dijkstra` usa nuestros algoritmos (isócronas y Dijkstra) en lugar de NetworkX.
-
-Sensibilidad a los supuestos propios (modelo de bici y penalizaciones por tipo de vía), con los mismos orígenes y pares en todos los escenarios:
-
-    python -m src.experiments.sensitivity --mode bike --study bici
-    python -m src.experiments.sensitivity --mode walk --study vias
-    python -m src.experiments.sensitivity --mode bike --study vias
-
-## Mapas interactivos
-
-    python -m src.experiments.make_maps
-    python -m src.experiments.make_maps --only algoritmos isocronas
-
-Genera en `results/maps/` (se abren con el navegador): la misma ruta con cada algoritmo, más corta frente a más rápida en coche, la misma consulta en coche, a pie y en bici, e isócronas a 5, 10, 15 y 20 min. Si existe el grafo con esfuerzo, también más corta frente a menor esfuerzo a pie y en bici. Las funciones de dibujo están en `src/visualization/map_visualizer.py`; para mapas con datos derivados del MDT hay que pasar `attribution=COPERNICUS_ATTRIBUTION`.
-
-Mapas de zonas aisladas (orígenes coloreados por el índice de aislamiento, zonas de ~1 km y los 5 pares con más diferencia entre la ruta más corta y la de menor esfuerzo), a partir de los resultados de `src.experiments.analysis`:
-
-    python -m src.experiments.make_maps --only aislamiento
-    python -m src.visualization.isolation_map --mode walk --zone laspalmas --seed 42 --routes 10
+Las referencias bibliográficas están en [`docs/memoria/referencias.md`](docs/memoria/referencias.md).
