@@ -82,7 +82,7 @@ source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activat
 python -m pip install -r requirements.txt
 ```
 
-Probado con Python 3.12. Las versiones de las librerías están fijadas en `requirements.txt`.
+Probado con Python 3.12 (tests) y 3.13 (benchmark). Las versiones de las librerías están fijadas en `requirements.txt`.
 
 ### Datos
 
