@@ -20,9 +20,3 @@ cache/
 # System files
 .DS_Store
 Thumbs.db
-
-# Datos descargados (grafos, modelo de elevación): pesan mucho
-/data/
-
-# Mapas generados (se regeneran con python -m src.experiments.make_maps)
-results/maps/
