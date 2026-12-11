@@ -28,7 +28,7 @@ Para responderla hemos implementado desde cero los algoritmos clásicos de camin
 | **ALT es la heurística más robusta** | Al minimizar el esfuerzo, A* con la distancia en línea recta solo ahorra un 21 % de nodos; con ALT (8 *landmarks*) ahorra un **83 %**. |
 | **Todo validado** | Los cuatro algoritmos dan el mismo coste que NetworkX en todas las consultas, y los resultados se mantienen con varias semillas, presupuestos y parámetros. |
 
-El análisis completo, con sus limitaciones, está en la memoria del proyecto, en [`docs/memoria/`](docs/memoria/).
+El análisis completo, con sus limitaciones, está en la memoria del proyecto.
 
 ## Qué hay dentro
 
@@ -216,7 +216,7 @@ Los tests comparan cada algoritmo con NetworkX en grafos pequeños hechos a mano
 │   ├── visualization/   mapas con folium
 │   └── config.py        semillas y parámetros de los experimentos
 ├── tests/               pruebas automáticas (pytest)
-├── docs/memoria/        memoria del proyecto y referencias
+├── docs/memoria/        referencias de la memoria
 ├── data/                grafos y modelo de elevación (no se suben)
 ├── results/             CSV, figuras y mapas generados
 ├── DATA_SOURCES.md      origen, licencia y preprocesado de los datos
