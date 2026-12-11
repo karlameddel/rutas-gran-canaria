@@ -28,7 +28,7 @@ Para responderla hemos implementado desde cero los algoritmos clásicos de camin
 | **ALT es la heurística más robusta** | Al minimizar el esfuerzo, A* con la distancia en línea recta solo ahorra un 21 % de nodos; con ALT (8 *landmarks*) ahorra un **83 %**. |
 | **Todo validado** | Los cuatro algoritmos dan el mismo coste que NetworkX en todas las consultas, y los resultados se mantienen con varias semillas, presupuestos y parámetros. |
 
-El análisis completo, con sus limitaciones, está en la memoria del proyecto.
+El análisis completo, con sus limitaciones, está en la memoria del proyecto, en [`docs/memoria/`](docs/memoria/).
 
 ## Qué hay dentro
 
@@ -129,15 +129,21 @@ python -m src.data.weights --mode walk --dem data/GLO30_N27_00_W016_00.tif data/
 python -m src.data.weights --mode bike --dem data/GLO30_N27_00_W016_00.tif data/GLO30_N28_00_W016_00.tif
 ```
 
-**2. Benchmark de A*** (y sus figuras):
+**2. Comparación de algoritmos** (y sus figuras):
 
 ```bash
-python -m src.experiments.benchmark --network drive --weight length --queries 200 --repeats 3
-python -m src.experiments.benchmark --graphml data/gran_canaria_walk_effort.graphml --network walk --weight effort
+# Red de coche, todos los algoritmos (Tablas 3 y 4 de la memoria)
+python -m src.experiments.benchmark --network drive --weight length --queries 2000 --repeats 3 --all
+python -m src.experiments.benchmark --network drive --weight travel_time --queries 2000 --repeats 3 --all
 python -m src.experiments.make_figures results/benchmark_drive_length.csv
+python -m src.experiments.make_figures results/benchmark_drive_travel_time.csv
+
+# Red a pie, heurísticas de A* con distancia y con esfuerzo (Tabla 5)
+python -m src.experiments.benchmark --graphml data/gran_canaria_walk_effort.graphml --network walk --weight length --queries 200 --repeats 3
+python -m src.experiments.benchmark --graphml data/gran_canaria_walk_effort.graphml --network walk --weight effort --queries 200 --repeats 3
 ```
 
-Con `--all` se añaden Dijkstra, la búsqueda bidireccional y Bellman-Ford (este último, solo en unas pocas consultas, porque es mucho más lento).
+`--all` añade Dijkstra, la búsqueda bidireccional y Bellman-Ford a las variantes de A* (Bellman-Ford solo se ejecuta en unas pocas consultas, porque es mucho más lento).
 
 **3. Zonas aisladas y comparación de rutas:**
 
@@ -156,7 +162,18 @@ python -m src.experiments.sensitivity --mode bike --study bici
 python -m src.experiments.sensitivity --mode walk --study vias
 ```
 
-**5. Mapas interactivos** (en `results/maps/`, se abren con el navegador):
+**5. Frente de Pareto** (los tres casos de la memoria, 101 valores de α):
+
+```bash
+python -m src.multicriteria.pareto data/gran_canaria_walk_effort.graphml 4377598865 436051871 --steps 101 --output results/pareto/walk_case1.csv
+python -m src.multicriteria.pareto data/gran_canaria_walk_effort.graphml 1406182450 363427956 --steps 101 --output results/pareto/walk_case2.csv
+python -m src.multicriteria.pareto data/gran_canaria_bike_effort.graphml 2837729837 12294778317 --steps 101 --output results/pareto/bike_case1.csv
+python -m src.experiments.make_figures results/pareto/walk_case1.csv --pareto
+```
+
+`bike_case1.csv` es el caso 3 (en bicicleta) de la memoria.
+
+**6. Mapas interactivos** (en `results/maps/`, se abren con el navegador):
 
 ```bash
 python -m src.experiments.make_maps
@@ -199,7 +216,7 @@ Los tests comparan cada algoritmo con NetworkX en grafos pequeños hechos a mano
 │   ├── visualization/   mapas con folium
 │   └── config.py        semillas y parámetros de los experimentos
 ├── tests/               pruebas automáticas (pytest)
-├── docs/memoria/        referencias de la memoria
+├── docs/memoria/        memoria del proyecto y referencias
 ├── data/                grafos y modelo de elevación (no se suben)
 ├── results/             CSV, figuras y mapas generados
 ├── DATA_SOURCES.md      origen, licencia y preprocesado de los datos
